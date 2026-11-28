@@ -1,0 +1,198 @@
+// Student's exam screen. Works with two keys and her voice alone;
+// the large high-contrast display is a mirror for low-vision students.
+import { useEffect, useRef, useState } from "react";
+import type { ExamState, Segment } from "../types";
+import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
+import { stopSpeaking } from "../lib/voice";
+
+const MIN_HOLD_MS = 400;
+
+interface Props {
+  initial: ExamState;
+  resumed: boolean;
+  baseline?: number;
+  onSubmitted: (s: ExamState) => void;
+  onOpenScript: (s: ExamState) => void;
+  onAbandon: () => void;
+}
+
+export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenScript, onAbandon }: Props) {
+  const ctrlRef = useRef<ExamController | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+
+  useEffect(() => {
+    const c = new ExamController(initial, { resumed, noiseBaseline: baseline });
+    ctrlRef.current = c;
+    const unsub = c.subscribe(setSnap);
+    void c.open();
+    rootRef.current?.focus();
+    return () => {
+      unsub();
+      c.dispose();
+    };
+    // The controller is created once per mounted exam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (snap?.state.status === "submitted") onSubmitted(snap.state);
+  }, [snap?.state.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ---- keyboard: hold Space = dictate, hold Ctrl = command --------------------------
+  useEffect(() => {
+    let held: HoldKind | null = null;
+    let since = 0;
+    let cancelled = false;
+    let swallowUntilUp = false;
+
+    const kindOf = (e: KeyboardEvent): HoldKind | null =>
+      e.code === "Space" ? "dictate" : e.key === "Control" ? "command" : null;
+
+    const down = (e: KeyboardEvent) => {
+      const c = ctrlRef.current;
+      if (!c) return;
+      const kind = kindOf(e);
+      if (kind) e.preventDefault(); // keep Space/Ctrl from screen readers and scrolling
+      if (e.repeat) return;
+      if (c.snapshot().needsResume) {
+        swallowUntilUp = true;
+        void c.resume();
+        return;
+      }
+      if (e.key === "Escape") {
+        stopSpeaking();
+        return;
+      }
+      if (!kind) {
+        if (held) cancelled = true; // e.g. Ctrl+R: a shortcut, not a command
+        return;
+      }
+      if (held) {
+        if (held !== kind) cancelled = true; // both keys together: ignore
+        return;
+      }
+      held = kind;
+      since = performance.now();
+      cancelled = false;
+      void c.startHold(kind);
+    };
+
+    const up = (e: KeyboardEvent) => {
+      const c = ctrlRef.current;
+      const kind = kindOf(e);
+      if (kind) e.preventDefault();
+      if (swallowUntilUp) {
+        swallowUntilUp = false;
+        return;
+      }
+      if (!c || !kind || held !== kind) return;
+      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
+      held = null;
+      void c.endHold(kind, tooShort);
+    };
+
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    return () => {
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+    };
+  }, []);
+
+  if (!snap) return null;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume } = snap;
+  const q = state.config.questions.find((x) => x.n === state.current);
+  const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
+  const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
+  const ss = String(remainingSec % 60).padStart(2, "0");
+
+  return (
+    <div className="exam" ref={rootRef} tabIndex={0} role="application" aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands.">
+      <div className="exam-top">
+        <span>
+          {state.config.studentName} · {state.config.testTitle}
+        </span>
+        <span className={`timer ${remainingSec < 60 && state.status === "running" ? "low" : ""}`} aria-hidden>
+          {state.status === "running" || state.status === "submitted" ? `${mm}:${ss}` : `${state.config.minutes}:00`}
+        </span>
+      </div>
+
+      {needsResume && <div className="banner">Press any key to continue the exam · जारी रखने के लिए कोई भी बटन दबाएँ</div>}
+
+      {state.status === "ready" && !needsResume && (
+        <div className="banner">Hold Ctrl and say “परीक्षा शुरू करो” to begin</div>
+      )}
+
+      <div className={`mic ${listening ?? ""}`} aria-hidden>
+        {listening === "dictate" ? "● उत्तर सुन रहा है" : listening === "command" ? "● आदेश सुन रहा है" : "Space = उत्तर · Ctrl = आदेश"}
+      </div>
+
+      {q && state.status !== "ready" && (
+        <section className="question" lang="hi">
+          <div className="qnum">
+            प्रश्न {q.n} / {state.config.questions.length}
+          </div>
+          <div className="qtext">{q.text}</div>
+        </section>
+      )}
+
+      {listening === "dictate" && interim && (
+        <div className="interim" lang="hi">
+          {interim}
+        </div>
+      )}
+
+      {state.status !== "ready" && (
+        <section className="answer" lang="hi" aria-label="Answer so far">
+          {segs.length ? segs.map((s, i) => <SegmentView key={s.id} seg={s} index={i} />) : <p className="empty">अभी कुछ नहीं लिखा</p>}
+        </section>
+      )}
+
+      <div className="spoken" lang="hi">
+        🔊 {lastSpoken || "…"}
+      </div>
+
+      {state.status === "submitted" && (
+        <div className="done">
+          <p>जमा हो गया · Submitted</p>
+          <button type="button" className="primary" onClick={() => onOpenScript(state)}>
+            Open answer script (teacher) →
+          </button>
+        </div>
+      )}
+
+      <footer className="exam-foot">
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            if (window.confirm("End this test and discard it?")) onAbandon();
+          }}
+        >
+          Teacher: discard test
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+function SegmentView({ seg, index }: { seg: Segment; index: number }) {
+  const flagged = new Map(seg.flags.map((f) => [f.index, f]));
+  return (
+    <p className={`seg ${seg.audioOnly ? "audio-only" : ""}`}>
+      <span className="segno">{index + 1}</span>
+      {seg.words.map((w, i) => {
+        if (w === "\n") return <br key={i} />;
+        const f = flagged.get(i);
+        const cls = f ? (f.status === "open" || f.status === "unresolved" ? "flag" : "flag-ok") : undefined;
+        return (
+          <span key={i} className={cls}>
+            {w}
+            {f?.status === "unresolved" ? " [?]" : ""}{" "}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
