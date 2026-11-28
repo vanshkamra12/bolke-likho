@@ -1,0 +1,13 @@
+services:
+  app:
+    build: .
+    image: bolke-likho:latest
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      # Optional. Leave empty and the app uses Chrome's free built-in Hindi speech engine.
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_MODEL: ${SARVAM_MODEL:-saaras:v4}
+      SARVAM_MODE: ${SARVAM_MODE:-codemix}
+    restart: unless-stopped

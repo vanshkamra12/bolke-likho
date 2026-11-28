@@ -1,0 +1,36 @@
+# Checks on every push that `docker compose up` starts the app on port 3000
+# with no .env file and no keys, exactly as the hackathon judges will run it.
+name: docker-compose-check
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  compose-up:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start with docker compose (no .env, no keys)
+        run: docker compose up -d --build
+      - name: Wait for port 3000
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:3000/api/health && break
+            sleep 2
+          done
+      - name: Main screen is the app, not a default page
+        run: |
+          curl -fsS http://localhost:3000/ | tee page.html
+          grep -q "BolKe Likho" page.html
+          curl -fsS http://localhost:3000/api/config | grep -q '"sarvam":false'
+          curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/api/stt | grep -q 503
+      - name: Logs
+        if: always()
+        run: docker compose logs
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
