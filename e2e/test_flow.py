@@ -1,0 +1,241 @@
+"""End-to-end test of the full exam flow in real Chrome.
+
+Speech recognition and text-to-speech are replaced by small fakes so the test is
+repeatable: the fake recogniser "hears" the phrases queued below, and the fake
+voice records what the app says. The keyboard, timing, microphone recording
+(Chrome's fake mic), autosave, reload/resume and the answer script are all real.
+
+Run:  npm run build && npm start   (in one terminal)
+      python3 e2e/test_flow.py     (needs: pip install playwright)
+"""
+
+import os
+import sys
+import time
+
+from playwright.sync_api import sync_playwright
+
+BASE = os.environ.get("BASE_URL", "http://localhost:3000")
+ART = os.path.join(os.path.dirname(__file__), "artifacts")
+CHROME = os.environ.get("CHROME_PATH")  # optional: use an installed Chrome
+os.makedirs(ART, exist_ok=True)
+
+FAKES = r"""
+window.__queue = []; window.__spoken = []; window.__speechError = null; window.__conf = 0.92;
+class FakeRecognition {
+  start() { setTimeout(() => { this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart(); }, 40); }
+  stop() {
+    const text = window.__queue.shift() || "";
+    setTimeout(() => {
+      if (text) {
+        const alt = { transcript: text, confidence: window.__conf };
+        const result = [alt]; result.isFinal = true;
+        this.onresult && this.onresult({ resultIndex: 0, results: [result] });
+      } else if (window.__speechError) {
+        this.onerror && this.onerror({ error: window.__speechError });
+      }
+      this.onend && this.onend();
+    }, 40);
+  }
+  abort() { window.__queue.shift(); this.onend && this.onend(); }
+}
+window.SpeechRecognition = FakeRecognition;
+window.webkitSpeechRecognition = FakeRecognition;
+class FakeUtterance { constructor(text) { this.text = text; } }
+window.SpeechSynthesisUtterance = FakeUtterance;
+const voice = { lang: "hi-IN", name: "Fake Hindi", localService: true, voiceURI: "fake", default: true };
+Object.defineProperty(window, "speechSynthesis", { value: {
+  speaking: false,
+  getVoices: () => [voice],
+  speak(u) {
+    if (u.text.trim()) window.__spoken.push(u.text);
+    this._cur = u;
+    u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
+  },
+  cancel() { const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
+  onvoiceschanged: null,
+}});
+"""
+
+passed = 0
+failed = []
+
+
+def check(name, cond, detail=""):
+    global passed
+    if cond:
+        passed += 1
+        print(f"  PASS  {name}")
+    else:
+        failed.append(name)
+        print(f"  FAIL  {name}  {detail}")
+
+
+def main():
+    with sync_playwright() as p:
+        launch = dict(
+            headless=True,
+            args=[
+                "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream",
+                "--autoplay-policy=no-user-gesture-required",
+            ],
+        )
+        if CHROME:
+            launch["executable_path"] = CHROME
+        browser = p.chromium.launch(**launch)
+        ctx = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
+        ctx.add_init_script(FAKES)
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+
+        def spoken():
+            return " ".join(page.evaluate("window.__spoken"))
+
+        def wait_spoken(fragment, timeout=6.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                if fragment in spoken():
+                    return True
+                time.sleep(0.05)
+            return False
+
+        def hold(key, text=None, ms=650):
+            if text is not None:
+                page.evaluate("t => window.__queue.push(t)", text)
+            page.keyboard.down(key)
+            time.sleep(ms / 1000)
+            page.keyboard.up(key)
+
+        def command(text, expect):
+            page.evaluate("window.__spoken = []")
+            hold("Control", text)
+            ok = wait_spoken(expect)
+            check(f'Ctrl "{text}" -> "{expect}"', ok, spoken())
+
+        def dictate(text, expect):
+            page.evaluate("window.__spoken = []")
+            hold(" ", text)
+            ok = wait_spoken(expect)
+            check(f'Space "{text[:30]}…" -> "{expect}"', ok, spoken())
+
+        print("Setup screen")
+        page.goto(BASE)
+        page.wait_for_selector("text=Start exam")
+        check("setup shows system checks", page.locator(".check").count() == 4)
+        check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
+        page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
+
+        print("Exam flow")
+        page.click("text=Start exam")
+        check("greeting names both keys", wait_spoken("नमस्ते सीमा") and "स्पेस" in spoken())
+        page.screenshot(path=f"{ART}/2-exam-ready.png")
+
+        dictate("कुछ भी", "पहले कंट्रोल दबाकर बोलिए")
+        command("परीक्षा शुरू करो", "3 प्रश्न, 10 मिनट")
+        check("question 1 read automatically", wait_spoken("प्रश्न 1। प्रकाश संश्लेषण"))
+
+        command("प्रश्न दो पढ़ो", "प्रश्न 2। 1857 के विद्रोह")
+        dictate("1857 में मंगल पांडे ने विद्रोह शुरू किया पूर्ण विराम", "प्रश्न 2 में लिख लिया")
+        dictate("दूसरा कारण चर्बी वाले कारतूस थे", "प्रश्न 2 में लिख लिया")
+        command("इसे हटाओ", "हटा दिया: दूसरा कारण चर्बी")
+        command("वापस लाओ", "वापस आ गया")
+        command("पूरा उत्तर सुनाओ", "हिस्सा 2। दूसरा कारण")
+
+        page.evaluate("window.__spoken = []")
+        hold("Control", "अगला प्रश्न", ms=200)  # too short: must be ignored
+        time.sleep(0.6)
+        check("hold under 0.4 s is ignored", spoken() == "", spoken())
+
+        command("आज मौसम बहुत अच्छा है और धूप निकली है", "समझ नहीं आया")
+        page.evaluate("window.__spoken = []")
+        hold("Control", "आखरी लाइन सुना")  # half-understood: runs, or asks to confirm
+        ok = wait_spoken("क्या आपने कहा: आखिरी लाइन") or wait_spoken("दूसरा कारण चर्बी")
+        check("near-miss command runs or is confirmed", ok, spoken())
+        if "क्या आपने कहा" in spoken():
+            command("हाँ", "दूसरा कारण चर्बी")
+
+        command("प्रश्न एक पढ़ो", "प्रश्न 1।")
+        dictate("पौधे क्लोरोफ़ील की मदद से भोजन बनाते हैं", "क्या आपका मतलब क्लोरोफिल है")
+        command("हाँ", "")
+        time.sleep(0.3)
+
+        dictate("यह 1875 में होता है", "यह शब्द पक्का नहीं: एक आठ सात पाँच")
+        command("नहीं", "स्पेस दबाकर शब्द दोबारा बोलिए")
+        dictate("1857", "बदल दिया: 1857")
+
+        page.evaluate("window.__conf = 0.4")
+        dictate("सूरज की रोशनी जरूरी है", "पक्का नहीं सुना")
+        command("नहीं", "हटा दिया, दोबारा बोलिए")
+        page.evaluate("window.__conf = 0.92")
+
+        dictate("अगला प्रश्न", "क्या यह आदेश था")
+        command("नहीं", "प्रश्न 1 में लिख लिया")
+        command("इसे हटाओ", "हटा दिया")
+
+        page.evaluate("window.__speechError = 'network'")
+        dictate("", "इंटरनेट गया, आपकी आवाज़ सुरक्षित है")
+        page.evaluate("window.__speechError = null")
+        command("इसे हटाओ", "हटा दिया")
+
+        command("कितना समय बचा है", "सेकंड बचे हैं")
+        command("आखिरी लाइन सुनाओ", "यह 1857 में होता है")
+        command("दोहराओ", "यह 1857 में होता है")
+        command("मदद", "आदेश हैं")
+
+        # She can interrupt a long reply at any moment.
+        page.evaluate("window.__slowSpeech = true")
+        command("मदद", "उत्तर बोलने के लिए")
+        time.sleep(0.3)
+        page.evaluate("window.__spoken = []")
+        hold("Control", "कितना समय बचा है")
+        page.evaluate("window.__slowSpeech = false")
+        check("key press interrupts a long reply", wait_spoken("बचे हैं"), spoken())
+        page.screenshot(path=f"{ART}/3-exam-running.png")
+
+        print("Reload and resume")
+        page.reload()
+        page.wait_for_selector("text=Press any key")
+        page.evaluate("window.__spoken = []")
+        page.keyboard.press("a")
+        check("resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
+        txt = page.inner_text(".answer")
+        check("answers survived the reload", "क्लोरोफिल" in txt and "1857" in txt, txt)
+
+        print("Submit")
+        command("उत्तर जमा करो", "2 प्रश्नों के उत्तर, प्रश्न 3 खाली")
+        command("बाद में", "जमा करने के लिए बोलिए")  # unclear reply: asked again
+        command("हाँ जमा करो", "जमा हो गया")
+        dictate("और कुछ", "परीक्षा जमा हो चुकी है")
+        page.screenshot(path=f"{ART}/4-submitted.png")
+
+        print("Answer script")
+        page.click("text=Open answer script")
+        page.wait_for_selector("text=Answer script")
+        script = page.inner_text(".paper")
+        check("script has Q2 answer verbatim", "1857 में मंगल पांडे ने विद्रोह शुरू किया।" in script, script[:300])
+        check("restored segment is in the script", "दूसरा कारण चर्बी वाले कारतूस थे" in script)
+        check("glossary word confirmed by student", "क्लोरोफिल" in script and "क्लोरोफ़ील" not in script)
+        check("re-said word replaced", "यह 1857 में होता है" in script)
+        check("rejected and deleted lines are gone", "सूरज" not in script and "[ऑडियो" not in script)
+        check("blank question marked", "उत्तर नहीं दिया" in script)
+        audio_count = page.locator(".teacher audio").count()
+        check("teacher has audio for each segment", audio_count >= 4, f"{audio_count} players")
+        log = page.inner_text(".log")
+        check("log records edits", "confirmed glossary spelling" in log and "student re-said it" in log)
+        page.screenshot(path=f"{ART}/5-script.png", full_page=True)
+        page.emulate_media(media="print")
+        page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
+        page.emulate_media(media="screen")
+        check("no JavaScript errors", not errors, "; ".join(errors))
+        browser.close()
+
+    print(f"\n{passed} passed, {len(failed)} failed")
+    if failed:
+        print("Failed:", *failed, sep="\n  ")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
