@@ -1,0 +1,63 @@
+// Shared data shapes for BolKe Likho.
+
+export type EngineKind = "webspeech" | "sarvam";
+
+export interface Question {
+  n: number; // 1-based question number
+  text: string; // question text as the teacher typed it
+}
+
+export interface GlossaryTerm {
+  english: string; // e.g. "chlorophyll"
+  hindi: string; // e.g. "क्लोरोफिल"
+}
+
+export interface ExamConfig {
+  studentName: string;
+  rollNo: string;
+  testTitle: string;
+  minutes: number;
+  questions: Question[];
+  glossary: GlossaryTerm[];
+  engine: EngineKind;
+}
+
+/** A flagged (doubtful) word inside a segment. */
+export interface Flag {
+  index: number; // word index inside segment.words
+  word: string; // the word as recognised
+  suggestion?: string; // glossary spelling to offer, if any
+  status: "open" | "kept" | "fixed" | "unresolved";
+  misses: number; // how many re-tries failed
+}
+
+/** One Space hold = one segment: its text, audio and flags. */
+export interface Segment {
+  id: string;
+  q: number; // question number it belongs to
+  words: string[]; // verbatim words (punctuation words already converted)
+  flags: Flag[];
+  createdAt: number;
+  hasAudio: boolean;
+  audioOnly?: boolean; // recognition failed; only the audio clip exists
+  deleted?: boolean; // soft delete so "वापस लाओ" can restore it
+}
+
+export interface LogEntry {
+  t: number;
+  kind: "command" | "dictation" | "edit" | "system" | "error";
+  detail: string;
+}
+
+export type ExamStatus = "setup" | "ready" | "running" | "submitted";
+
+export interface ExamState {
+  status: ExamStatus;
+  config: ExamConfig;
+  current: number; // current question number
+  segments: Segment[];
+  log: LogEntry[];
+  startedAt?: number;
+  submittedAt?: number;
+  announced: number[]; // minutes-left alerts already spoken
+}
