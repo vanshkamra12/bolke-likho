@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { EngineKind, ExamConfig } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
-import { Recorder, webSpeechSupported } from "../lib/speech";
+import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
@@ -14,6 +14,7 @@ GDP=जीडीपी
 photosynthesis=फोटोसिंथेसिस`;
 
 interface Checks {
+  browser: { name: string; supported: boolean };
   speech: boolean;
   secure: boolean;
   hindiVoice: boolean;
@@ -31,6 +32,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [checks, setChecks] = useState<Checks | null>(null);
   const [micMsg, setMicMsg] = useState("");
   const [baseline, setBaseline] = useState<number | undefined>();
+  const [speechMsg, setSpeechMsg] = useState("");
+  const [speechBusy, setSpeechBusy] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -42,7 +45,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
       } catch {
         /* static hosting: no server, so no Sarvam */
       }
-      setChecks({ speech: webSpeechSupported(), secure: window.isSecureContext, hindiVoice: hasHindiVoice(), sarvamKey });
+      setChecks({ browser: detectBrowser(), speech: webSpeechSupported(), secure: window.isSecureContext, hindiVoice: hasHindiVoice(), sarvamKey });
     })();
   }, []);
 
@@ -59,12 +62,37 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
       return;
     }
     const level = await rec.measure(3000);
+    rec.close(); // release the mic; the exam opens its own
     setBaseline(level);
     const loud = level > 0.05;
     setMicMsg(
       `Microphone works. Room noise level ${level.toFixed(3)} ${loud ? "— LOUD: move to a quieter spot or bring the mic closer." : "— OK."}`,
     );
     await speak(loud ? "माइक ठीक है, पर शोर ज़्यादा है।" : "माइक ठीक है।");
+  };
+
+  // Real-voice check before handing over: say one Hindi sentence, see what Chrome heard.
+  const speechTest = async () => {
+    unlockAudio();
+    setSpeechBusy(true);
+    const eng = new WebSpeechEngine();
+    eng.onInterim = (t) => setSpeechMsg(`Hearing: ${t}`);
+    setSpeechMsg("Starting…");
+    await eng.start();
+    setSpeechMsg("Listening for 5 seconds… say a Hindi sentence now.");
+    await new Promise((r) => setTimeout(r, 5000));
+    const heard = await eng.stop();
+    setSpeechBusy(false);
+    if (heard.text) {
+      const conf = heard.confidence ? ` (confidence ${heard.confidence.toFixed(2)})` : "";
+      setSpeechMsg(`Heard: “${heard.text}”${conf}`);
+    } else if (heard.error === "network") {
+      setSpeechMsg("Speech service unreachable (network). Check the internet connection; use Google Chrome or Edge.");
+    } else if (heard.error === "not-allowed") {
+      setSpeechMsg("Microphone or speech service blocked. Allow the microphone via the lock icon in the address bar.");
+    } else {
+      setSpeechMsg("Nothing heard. Speak closer to the microphone and try again.");
+    }
   };
 
   const begin = () => {
@@ -96,6 +124,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
 
       {checks && (
         <section className="checks" aria-label="System checks">
+          <Check
+            ok={checks.browser.supported}
+            label={`Browser: ${checks.browser.name}`}
+            fix="Hindi speech recognition works reliably only in Google Chrome or Microsoft Edge. Please open this page in one of them."
+          />
           <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
           <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
           <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
@@ -133,6 +166,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
         <h3>Key terms (optional)</h3>
         <p className="hint">
           One per line as <code>english=हिन्दी</code>. Close-sounding words are offered to the student to confirm, never auto-corrected.
+          Subject vocabulary only, not answer keywords, so suggestions can't hint answers.
         </p>
         <textarea rows={3} value={glossary} onChange={(e) => setGlossary(e.target.value)} lang="hi" />
       </section>
@@ -147,6 +181,16 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
             {micMsg}
           </span>
         </div>
+        {engine === "webspeech" && (
+          <div className="row">
+            <button type="button" className="secondary" onClick={speechTest} disabled={speechBusy || !checks?.speech}>
+              Speech test (5 s)
+            </button>
+            <span className="hint speech-msg" role="status" lang="hi">
+              {speechMsg}
+            </span>
+          </div>
+        )}
         <label>
           Speech engine
           <select value={engine} onChange={(e) => setEngine(e.target.value as EngineKind)}>
