@@ -276,6 +276,19 @@ def main():
         command("इसे हटाओ", "हटा दिया: दूसरा हिस्सा")
         command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
 
+        # Space held, then Ctrl pressed: the hold is dropped, and she is told why.
+        page.evaluate("window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "दोनों बटन वाला वाक्य")
+        page.keyboard.down(" ")
+        time.sleep(0.5)
+        page.keyboard.down("Control")
+        time.sleep(0.2)
+        page.keyboard.up("Control")
+        page.keyboard.up(" ")
+        check("both keys at once: told to press one key", wait_spoken("एक बार में एक ही बटन"), spoken())
+        time.sleep(0.4)
+        check("both keys at once: nothing written", "दोनों बटन" not in page.inner_text(".answer"))
+
         # A long answer must not push the newest line and the reply bar off screen.
         for i in range(4):
             dictate(f"लंबे उत्तर की पंक्ति संख्या {'एक दो तीन चार'.split()[i]} जो स्क्रीन को भरती है", "प्रश्न 1 में लिख लिया")

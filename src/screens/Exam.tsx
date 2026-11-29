@@ -100,7 +100,11 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         return;
       }
       if (held) {
-        if (held !== kind) cancelled = true; // both keys together: ignore
+        // Both keys together: drop this hold, and say why so it is not a silent loss.
+        if (held !== kind && !cancelled) {
+          cancelled = true;
+          c.secondKeyPressed();
+        }
         return;
       }
       held = kind;

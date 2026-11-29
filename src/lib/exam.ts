@@ -244,6 +244,15 @@ export class ExamController {
     }
   }
 
+  /**
+   * The other key was pressed during a hold. The screen cancels the hold (its
+   * words are dropped), so tell her why instead of losing them silently.
+   */
+  secondKeyPressed() {
+    beepError();
+    this.say(SAY.oneKeyOnly);
+  }
+
   /** End whatever hold is active, e.g. when the window loses focus mid-hold. */
   endActiveHold(tooShort: boolean) {
     this.queuedHold = null;

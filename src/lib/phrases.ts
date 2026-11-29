@@ -14,6 +14,7 @@ export const SAY = {
   networkLost: "इंटरनेट गया। दोबारा कोशिश कीजिए।",
   audioKept: "इंटरनेट गया, आपकी आवाज़ सुरक्षित है।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
+  oneKeyOnly: "एक बार में एक ही बटन दबाइए।",
 
   // Exam state
   startFirst: "पहले बोलिए: परीक्षा शुरू करो।",
