@@ -187,7 +187,8 @@ def main():
 
         print("Exam flow")
         page.click("text=Start exam")
-        check("greeting names both keys", wait_spoken("नमस्ते सीमा") and "स्पेस" in spoken())
+        # The greeting is spoken in parts, so wait for the part that names the keys.
+        check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस"), spoken())
         page.screenshot(path=f"{ART}/2-exam-ready.png")
 
         # Reload before the exam starts: Chrome blocks speech without a gesture, so
