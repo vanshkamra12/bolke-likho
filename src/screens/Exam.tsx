@@ -7,6 +7,20 @@ import { stopSpeaking } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
 
+/** On-screen legend for the teacher / an observer. The student hears the same list via "मदद". */
+const LEGEND: [string, string][] = [
+  ["परीक्षा शुरू करो", "start exam"],
+  ["प्रश्न दो पढ़ो", "read question 2"],
+  ["अगला / पिछला प्रश्न", "next / previous"],
+  ["आखिरी लाइन सुनाओ", "read last line"],
+  ["पूरा उत्तर सुनाओ", "read whole answer"],
+  ["इसे हटाओ · वापस लाओ", "delete · undo"],
+  ["शब्द जाँचो", "check doubtful words"],
+  ["कितना समय बचा है", "time left"],
+  ["दोहराओ · मदद", "repeat · help"],
+  ["उत्तर जमा करो → हाँ जमा करो", "submit → confirm"],
+];
+
 interface Props {
   initial: ExamState;
   resumed: boolean;
@@ -92,11 +106,30 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       void c.endHold(kind, tooShort);
     };
 
+    // If the window loses focus while a key is held (Alt+Tab, Ctrl+Tab, a system
+    // dialog, a screen-reader popup), the keyup never reaches us and the mic would
+    // stay open. End the hold as if the key had been released.
+    const release = () => {
+      swallowUntilUp = false;
+      if (!held) return;
+      const kind = held;
+      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
+      held = null;
+      void ctrlRef.current?.endHold(kind, tooShort);
+    };
+    const onVisibility = () => {
+      if (document.hidden) release();
+    };
+
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("keydown", down, true);
       window.removeEventListener("keyup", up, true);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 
@@ -118,7 +151,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         </span>
       </div>
 
-      {needsResume && <div className="banner">Press any key to continue the exam · जारी रखने के लिए कोई भी बटन दबाएँ</div>}
+      {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
 
       {state.status === "ready" && !needsResume && (
         <div className="banner">Hold Ctrl and say “परीक्षा शुरू करो” to begin</div>
@@ -161,6 +194,19 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </button>
         </div>
       )}
+
+      <aside className="legend" aria-hidden>
+        <div className="legend-keys">
+          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · <kbd>Esc</kbd> = silence
+        </div>
+        <ul lang="hi">
+          {LEGEND.map(([hi, en]) => (
+            <li key={hi}>
+              <span>{hi}</span> <em>{en}</em>
+            </li>
+          ))}
+        </ul>
+      </aside>
 
       <footer className="exam-foot">
         <button

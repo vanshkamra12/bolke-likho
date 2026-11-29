@@ -65,6 +65,13 @@ code { background: #eee; padding: 1px 5px; border-radius: 4px; }
 .audio-only { color: #aaa; font-style: italic; }
 .spoken { font-size: 24px; color: #ccc; border-top: 1px solid #333; padding-top: 12px; }
 .done { text-align: center; font-size: 30px; }
+.legend { margin-top: auto; border-top: 1px solid #333; padding-top: 10px; color: #9a9a9a; font-size: 15px; }
+.legend-keys { margin-bottom: 6px; color: #bbb; }
+.legend kbd { background: #222; border: 1px solid #555; border-radius: 4px; padding: 0 6px; color: #eee; font-size: 13px; }
+.legend ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 2px 18px; }
+.legend li span { color: #ddd; }
+.legend li em { color: #888; font-style: normal; font-size: 13px; }
+@media print { .legend { display: none; } }
 .exam-foot { margin-top: auto; text-align: right; }
 .link { background: none; border: 0; color: #777; text-decoration: underline; font-size: 14px; }
 

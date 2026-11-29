@@ -6,7 +6,7 @@ import { findFlags } from "./flags";
 import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
 import { saveAudio, saveState } from "./storage";
 import { applySpokenPunctuation, bareWord, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
-import { beepError, beepListen, isSpeaking, repeatLast, speak, stopSpeaking, tickStop, unlockAudio } from "./voice";
+import { beepError, beepListen, isSpeaking, loadVoices, repeatLast, speak, stopSpeaking, tickStop, unlockAudio } from "./voice";
 
 export type HoldKind = "dictate" | "command";
 
@@ -48,6 +48,10 @@ export class ExamController {
   private loudChecks = 0;
   private lastNoiseAlert = 0;
   private busy = false; // true while a finished hold is being processed
+  /** A key pressed while the previous hold was still being processed; starts when free. */
+  private queuedHold: HoldKind | null = null;
+  private timeUpAt = 0;
+  private disposed = false;
   private listeners = new Set<(s: Snapshot) => void>();
 
   constructor(state: ExamState, opts: { resumed?: boolean; noiseBaseline?: number } = {}) {
@@ -64,7 +68,10 @@ export class ExamController {
       };
       this.engine = ws;
     }
-    this.needsResume = Boolean(opts.resumed && state.status === "running");
+    // After a reload the page has no user gesture, so Chrome blocks speech until
+    // her first key press. That applies to a "ready" exam too: otherwise the
+    // greeting was spoken into the void and she heard nothing.
+    this.needsResume = Boolean(opts.resumed && (state.status === "running" || state.status === "ready"));
   }
 
   // ---- subscription ------------------------------------------------------------
@@ -113,24 +120,32 @@ export class ExamController {
 
   /** Called once the exam screen is open (after the teacher's click unlocked audio). */
   async open() {
+    // The timer runs even if the mic fails, so the clock never silently stops.
+    this.timer = window.setInterval(() => this.tick(), 1000);
+    void loadVoices(); // after a reload Setup never ran, so pick the Hindi voice here
     try {
       await this.recorder.init();
-    } catch {
-      this.log("error", "microphone blocked");
+    } catch (e) {
+      if (this.disposed) return;
+      this.log("error", `microphone blocked (${(e as Error)?.name ?? "error"})`);
       this.commit();
       await this.say("माइक बंद है, शिक्षक को बुलाइए।");
       return;
     }
-    this.timer = window.setInterval(() => this.tick(), 1000);
+    if (this.disposed) return this.recorder.close();
     if (this.needsResume) return; // wait for her first key press
-    if (this.state.status === "ready") {
-      await this.say(`नमस्ते ${this.state.config.studentName}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`);
-    }
+    if (this.state.status === "ready") await this.greet();
+  }
+
+  private greet() {
+    return this.say(`नमस्ते ${this.state.config.studentName}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`);
   }
 
   dispose() {
+    this.disposed = true;
     window.clearInterval(this.timer);
     this.engine.abort();
+    this.recorder.close(); // release the mic (the browser's "in use" dot goes away)
     stopSpeaking();
   }
 
@@ -138,15 +153,24 @@ export class ExamController {
   async resume() {
     this.needsResume = false;
     unlockAudio();
+    this.recorder.resume();
     this.emit();
+    if (this.state.status === "ready") return this.greet();
     await this.say(`परीक्षा जारी: प्रश्न ${this.state.current}। ${this.timeLeftText()}`);
   }
 
   // ---- holding keys ----------------------------------------------------------------
 
   async startHold(kind: HoldKind) {
-    if (this.listening || this.busy) return;
+    if (this.listening || this.disposed) return;
+    if (this.busy) {
+      // She pressed again while the last hold was still being processed (up to ~2 s).
+      // Ignoring it silently lost what she said next; start as soon as we are free.
+      this.queuedHold = kind;
+      return;
+    }
     stopSpeaking();
+    this.recorder.resume();
     if (this.state.status === "submitted") {
       await this.say("परीक्षा जमा हो चुकी है।");
       return;
@@ -161,6 +185,15 @@ export class ExamController {
 
   /** `tooShort` holds (< 0.4 s) are thrown away silently. */
   async endHold(kind: HoldKind, tooShort: boolean) {
+    if (this.queuedHold === kind && this.listening !== kind) {
+      // Released before the mic could open: tell her, rather than lose it silently.
+      this.queuedHold = null;
+      if (!tooShort) {
+        beepError();
+        void this.say("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
+      }
+      return;
+    }
     if (this.listening !== kind) return;
     this.listening = null;
     this.busy = true;
@@ -193,8 +226,21 @@ export class ExamController {
     } finally {
       this.busy = false;
       this.emit();
-      if (this.timeUp && this.state.status === "running") await this.submit(true);
+      if (this.timeUp && this.state.status === "running") {
+        this.queuedHold = null;
+        await this.submit(true);
+      } else if (this.queuedHold) {
+        const next = this.queuedHold;
+        this.queuedHold = null;
+        void this.startHold(next);
+      }
     }
+  }
+
+  /** End whatever hold is active, e.g. when the window loses focus mid-hold. */
+  endActiveHold(tooShort: boolean) {
+    this.queuedHold = null;
+    if (this.listening) return this.endHold(this.listening, tooShort);
   }
 
   // ---- commands --------------------------------------------------------------------
@@ -572,8 +618,12 @@ export class ExamController {
     const sec = this.remainingSec();
     this.emit();
     if (sec <= 0) {
+      if (!this.timeUp) this.timeUpAt = Date.now();
       this.timeUp = true;
       if (!this.listening && !this.busy) void this.submit(true);
+      // Her last sentence is kept, but a key held (or stuck) long after time-up
+      // must not block the auto-submit forever.
+      else if (this.listening && Date.now() - this.timeUpAt > 15_000) void this.endActiveHold(false);
       return;
     }
     if (this.listening || this.busy || this.needsResume) return;
