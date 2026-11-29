@@ -2,6 +2,12 @@
 // wording stays consistent and reviewers who do not read Hindi can follow the
 // flow from the English names. HELP_TEXT lives with the commands it lists.
 
+/** "कोई उत्तर नहीं" / "1 प्रश्न का उत्तर" / "3 प्रश्नों के उत्तर". */
+function answeredCount(n: number): string {
+  if (n === 0) return "कोई उत्तर नहीं";
+  return n === 1 ? "1 प्रश्न का उत्तर" : `${n} प्रश्नों के उत्तर`;
+}
+
 export const SAY = {
   greet: (name: string) =>
     `नमस्ते ${name}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`,
@@ -33,7 +39,7 @@ export const SAY = {
 
   // Questions
   question: (n: number, text: string) => `प्रश्न ${n}। ${text}`,
-  noSuchQuestion: (n: number, total: number) => `प्रश्न ${n} नहीं है। कुल ${total} प्रश्न हैं।`,
+  noSuchQuestion: (n: number, total: number) => `प्रश्न ${n} नहीं है। कुल ${total} प्रश्न ${total === 1 ? "है" : "हैं"}।`,
   firstQuestion: "यह पहला प्रश्न है।",
   lastQuestion: "यह आखिरी प्रश्न है।",
 
@@ -69,7 +75,7 @@ export const SAY = {
 
   // Submitting
   submitSummary: (answered: number, blank: number[]) =>
-    `${answered} प्रश्नों के उत्तर${blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : ""}। जमा करने के लिए बोलिए: हाँ जमा करो।`,
+    `${answeredCount(answered)}${blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : ""}। जमा करने के लिए बोलिए: हाँ जमा करो।`,
   confirmSubmitAgain: "जमा करने के लिए बोलिए: हाँ जमा करो। नहीं तो बोलिए: नहीं।",
   examContinues: "परीक्षा जारी है।",
   submitted: "जमा हो गया। आपके उत्तर शिक्षक के पास हैं।",
