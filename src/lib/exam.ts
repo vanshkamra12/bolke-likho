@@ -139,6 +139,12 @@ export class ExamController {
     void speak(text, { rate });
   }
 
+  /** "Q2 line 3": where a segment sits in its question, counting lines not deleted. */
+  private lineLabel(seg: Segment): string {
+    const live = this.state.segments.filter((x) => x.q === seg.q && (!x.deleted || x === seg));
+    return `Q${seg.q} line ${live.indexOf(seg) + 1}`;
+  }
+
   private currentSegments(): Segment[] {
     return liveSegments(this.state.segments, this.state.current);
   }
@@ -154,7 +160,7 @@ export class ExamController {
       await this.recorder.init();
     } catch (e) {
       if (this.disposed) return;
-      this.log("error", `microphone blocked (${(e as Error)?.name ?? "error"})`);
+      this.log("error", `Microphone blocked (${(e as Error)?.name ?? "error"})`);
       this.commit();
       this.say(SAY.micBlocked);
       return;
@@ -284,7 +290,7 @@ export class ExamController {
   private async onCommand(heard: Heard) {
     const text = heard.text.trim();
     if (!text) return this.say(heard.error === "network" ? SAY.networkLost : SAY.nothingHeard);
-    this.log("command", `heard: ${text}`);
+    this.log("command", `Heard “${text}”`);
 
     if (this.pending && this.pending.kind !== "flagRetry") return this.answerPending(text);
 
@@ -337,7 +343,7 @@ export class ExamController {
   private async run(id: CommandId, n?: number) {
     const s = this.state;
     if (s.status === "ready" && !BEFORE_START.includes(id)) return this.say(SAY.startFirst);
-    this.log("command", id + (n ? ` ${n}` : ""));
+    if (id !== "start") this.log("command", commandLabel(id, n)); // startExam logs "Exam started"
     switch (id) {
       case "start":
         return this.startExam();
@@ -386,6 +392,7 @@ export class ExamController {
     s.status = "running";
     s.startedAt = Date.now();
     s.current = 1;
+    this.log("system", "Exam started");
     this.commit();
     this.say(SAY.started(s.config.questions.length, s.config.minutes));
     this.readQuestion(1);
@@ -416,7 +423,7 @@ export class ExamController {
   private deleteLast() {
     const seg = this.currentSegments().at(-1);
     if (!seg) return this.say(SAY.nothingToDelete);
-    this.softDelete(seg, `deleted segment ${seg.id}: ${wordsToText(seg.words)}`);
+    this.softDelete(seg, `Deleted ${this.lineLabel(seg)}: ${wordsToText(seg.words)}`);
     this.say(SAY.deleted(preview(seg.words)));
   }
 
@@ -435,7 +442,7 @@ export class ExamController {
     if (!seg) return this.say(SAY.nothingToRestore);
     seg.deleted = false;
     this.state.current = seg.q;
-    this.log("edit", `restored segment ${seg.id}`);
+    this.log("edit", `Restored ${this.lineLabel(seg)}`);
     this.commit();
     this.say(SAY.restored);
   }
@@ -502,7 +509,8 @@ export class ExamController {
     };
     if (audio) await saveAudio(seg.id, audio);
     s.segments = [...s.segments, seg];
-    this.log("dictation", `Q${seg.q}: ${wordsToText(words)}${confidence ? ` (confidence ${confidence.toFixed(2)})` : ""}`);
+    const note = audioOnly ? " (no internet: audio kept)" : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
+    this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note}`);
     this.commit();
     return seg;
   }
@@ -537,7 +545,7 @@ export class ExamController {
 
   private fixWord(seg: Segment, flag: Flag, replacement: string, reason: string) {
     seg.words = replaceWord(seg.words, flag.index, replacement);
-    this.log("edit", `word "${flag.word}" -> "${replacement}" (${reason})`);
+    this.log("edit", `Word '${flag.word}' changed to '${replacement}' in ${this.lineLabel(seg)} (${reason})`);
     flag.status = "fixed";
     flag.word = replacement;
     this.commit();
@@ -549,22 +557,23 @@ export class ExamController {
     const { seg, flag } = found;
     if (!text) {
       flag.misses++;
-      if (flag.misses >= 2) return this.markUnresolved(flag);
+      if (flag.misses >= 2) return this.markUnresolved(seg, flag);
       return this.say(SAY.sayAgainOrSpell);
     }
     // A spelled word ("सी एच एल") becomes letters; anything else is used as said.
-    const replacement = lettersToWord(text) ?? text.split(/\s+/).join(" ");
+    const spelled = lettersToWord(text);
+    const replacement = spelled ?? text.split(/\s+/).join(" ");
     this.pending = null;
-    this.fixWord(seg, flag, replacement, "student re-said it");
+    this.fixWord(seg, flag, replacement, spelled ? "student spelled it" : "student re-said it");
     this.say(SAY.replaced(replacement));
     this.nextFlag();
   }
 
   /** After two failed re-tries the word stays as heard, marked [?] for the teacher. */
-  private markUnresolved(flag: Flag) {
+  private markUnresolved(seg: Segment, flag: Flag) {
     flag.status = "unresolved";
     this.pending = null;
-    this.log("edit", `word "${flag.word}" left marked [?]`);
+    this.log("edit", `Word '${flag.word}' in ${this.lineLabel(seg)} left marked [?] (not confirmed)`);
     this.commit();
     this.say(SAY.markedUnresolved);
     this.nextFlag();
@@ -618,7 +627,7 @@ export class ExamController {
           this.say(SAY.kept); // then any doubtful word in the line is asked about
           return this.checkFlags(seg);
         }
-        this.softDelete(seg, `student rejected low-confidence segment ${seg.id}`);
+        this.softDelete(seg, `Deleted ${this.lineLabel(seg)}, student said the read-back was wrong: ${wordsToText(seg.words)}`);
         return this.say(SAY.rejectedSegment);
       }
       case "flag": {
@@ -631,11 +640,11 @@ export class ExamController {
         }
         // Every answer gets a spoken reply, even when no other word is waiting.
         if (flag.suggestion) {
-          this.fixWord(seg, flag, flag.suggestion, "student confirmed glossary spelling");
+          this.fixWord(seg, flag, flag.suggestion, "student confirmed");
           this.say(SAY.replaced(flag.suggestion));
         } else {
           flag.status = "kept";
-          this.log("edit", `word "${flag.word}" confirmed by student`);
+          this.log("edit", `Word '${flag.word}' in ${this.lineLabel(seg)} kept as heard (student confirmed)`);
           this.commit();
           this.say(SAY.kept);
         }
@@ -654,7 +663,7 @@ export class ExamController {
     s.status = "submitted";
     s.submittedAt = Date.now();
     this.clearPending();
-    this.log("system", timeUp ? "time up: auto-submitted" : "submitted by student");
+    this.log("system", timeUp ? "Time up: submitted automatically" : "Submitted by the student");
     this.commit();
     this.say(timeUp ? SAY.timeUpSubmitted : SAY.submitted);
   }
@@ -701,10 +710,34 @@ export class ExamController {
     if (this.loudTicks >= NOISE_TICKS && Date.now() - this.lastNoiseAlert > NOISE_ALERT_GAP_MS) {
       this.lastNoiseAlert = Date.now();
       this.loudTicks = 0;
-      this.log("system", `background noise high (rms ${level.toFixed(3)})`);
+      this.log("system", `Background noise high (level ${level.toFixed(3)})`);
       this.say(SAY.noisy);
     }
   }
+}
+
+/** How a command appears in the teacher's log. */
+const COMMAND_LABELS: Record<CommandId, string> = {
+  start: "Start exam",
+  readQuestion: "Read question",
+  repeatQuestion: "Read the question again",
+  next: "Next question",
+  prev: "Previous question",
+  lastLine: "Read last line",
+  fullAnswer: "Read whole answer",
+  delete: "Delete last line",
+  undo: "Undo delete",
+  checkWords: "Check doubtful words",
+  time: "Time left",
+  repeat: "Repeat last reply",
+  help: "Help",
+  submit: "Submit",
+  yes: "Yes (nothing was asked)",
+  no: "No (nothing was asked)",
+};
+
+function commandLabel(id: CommandId, n?: number): string {
+  return COMMAND_LABELS[id] + (n ? ` ${n}` : "");
 }
 
 function isRepeat(m: CommandMatch): boolean {

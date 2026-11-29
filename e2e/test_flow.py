@@ -363,7 +363,11 @@ def main():
         check("teacher audio list in question order, numbered by line",
               qs == sorted(qs) and tags[:2] == ["Q1 · line 1", "Q1 · line 2"], tags)
         log = page.inner_text(".log")
-        check("log records edits", "confirmed glossary spelling" in log and "student re-said it" in log)
+        check("log records edits",
+              "changed to 'क्लोरोफिल'" in log and "(student confirmed)" in log and "(student re-said it)" in log, log[-600:])
+        check("log is in plain words for the teacher",
+              "Exam started" in log and "Read question 2" in log and "Restored Q2 line 2" in log
+              and "Deleted Q2 line 2: दूसरा कारण" in log and "readQuestion" not in log and "segment" not in log, log[:600])
         page.screenshot(path=f"{ART}/5-script.png", full_page=True)
         page.emulate_media(media="print")
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")

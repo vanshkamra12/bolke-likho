@@ -116,7 +116,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
         </div>
         <dl className="stats">
           <div>
-            <dt>Answer segments</dt>
+            <dt>Answer lines</dt>
             <dd>{live.length}</dd>
           </div>
           <div>
@@ -135,8 +135,8 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
           </div>
         </dl>
 
-        <h3>Audio of every segment</h3>
-        {live.length === 0 && <p className="hint">No segments.</p>}
+        <h3>Audio of every line</h3>
+        {live.length === 0 && <p className="hint">No lines.</p>}
         <ol className="segs">
           {audioList(live).map(({ seg: s, line }) => (
             <li key={s.id}>
