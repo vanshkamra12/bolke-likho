@@ -34,12 +34,13 @@ You can do all of this with your eyes closed. Every action gets a spoken reply.
 
 ## Voice commands
 
-Hold `Ctrl` while speaking a command. Hold `Space` to dictate an answer.
+There are 14 commands, plus "हाँ" and "नहीं" to answer the app's questions. Hold `Ctrl` while speaking a command. Hold `Space` to dictate an answer.
 
 | Say | Meaning | What happens |
 |---|---|---|
 | परीक्षा शुरू करो | start the exam | Starts the timer and reads question 1 |
 | प्रश्न [n] पढ़ो / सवाल [n] पढ़ो | read question n | Reads that question. The number can be a digit or a word (एक to बीस) |
+| प्रश्न दोबारा पढ़ो | read this question again | Reads the current question again |
 | अगला प्रश्न / पिछला प्रश्न | next / previous question | Moves and reads it |
 | आखिरी लाइन सुनाओ | read my last line | Reads her last segment slowly |
 | पूरा उत्तर सुनाओ | read the whole answer | Reads every segment of the current answer, numbered |

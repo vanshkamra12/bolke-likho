@@ -11,6 +11,7 @@ const MIN_HOLD_MS = 400;
 const LEGEND: [string, string][] = [
   ["परीक्षा शुरू करो", "start exam"],
   ["प्रश्न दो पढ़ो", "read question 2"],
+  ["प्रश्न दोबारा पढ़ो", "read this question again"],
   ["अगला / पिछला प्रश्न", "next / previous"],
   ["आखिरी लाइन सुनाओ", "read last line"],
   ["पूरा उत्तर सुनाओ", "read whole answer"],
