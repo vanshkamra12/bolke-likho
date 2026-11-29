@@ -9,9 +9,13 @@ Run:  npm run build && npm start   (in one terminal)
       python3 e2e/test_flow.py     (needs: pip install playwright)
 """
 
+import http.client
+import json
 import os
+import re
 import sys
 import time
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -71,7 +75,43 @@ def check(name, cond, detail=""):
         print(f"  FAIL  {name}  {detail}")
 
 
+def check_server():
+    """HTTP behaviour of server/server.mjs, with raw paths (no client-side URL clean-up)."""
+    target = urlsplit(BASE)
+
+    def get(path, method="GET"):
+        conn = http.client.HTTPConnection(target.hostname, target.port or 80, timeout=10)
+        conn.request(method, path)
+        r = conn.getresponse()
+        body = r.read()
+        conn.close()
+        return r.status, r.getheader("Content-Type") or "", r.getheader("Cache-Control") or "", body
+
+    status, _, _, body = get("/api/health")
+    check("GET /api/health", status == 200 and json.loads(body) == {"ok": True}, body)
+    status, _, _, body = get("/api/config")
+    check("GET /api/config reports no Sarvam key", status == 200 and json.loads(body) == {"sarvam": False}, body)
+    status, _, _, body = get("/api/stt", "POST")
+    check("POST /api/stt without a key -> 503 key not set", status == 503 and b"key not set" in body, status)
+    check("GET /api/stt -> 405", get("/api/stt")[0] == 405)
+    check("unknown /api route -> 404 JSON", get("/api/nope")[0] == 404)
+
+    status, ctype, cache, html = get("/")
+    check("/ is the app as HTML, not cached", status == 200 and ctype.startswith("text/html") and cache == "no-cache", ctype)
+    check("client routes fall back to the app", get("/exam")[1].startswith("text/html"))
+    script = re.search(rb'src="(/assets/[^"]+\.js)"', html)
+    if script:
+        status, ctype, cache, _ = get(script.group(1).decode())
+        check("hashed JS asset: right MIME, cached forever", status == 200 and "javascript" in ctype and "immutable" in cache, ctype)
+    check("missing asset -> 404, not the HTML page", get("/assets/missing-0000.js")[0] == 404)
+    check("path escaping dist/ -> 403", get("/..%2Fdist-old%2Fx")[0] == 403 and get("/..%2Fpackage.json")[0] == 403)
+    check("malformed URL encoding -> 400", get("/%E0%A4")[0] == 400)
+
+
 def main():
+    print("Server")
+    check_server()
+
     with sync_playwright() as p:
         launch = dict(
             headless=True,
@@ -170,8 +210,10 @@ def main():
 
         command("प्रश्न एक पढ़ो", "प्रश्न 1।")
         dictate("पौधे क्लोरोफ़ील की मदद से भोजन बनाते हैं", "क्या आपका मतलब क्लोरोफिल है")
+        command("दोहराओ", "क्या आपका मतलब क्लोरोफिल है")  # must re-ask, not cancel the question
         command("हाँ", "")
         time.sleep(0.3)
+        check("'दोहराओ' keeps a yes/no question open", "अभी कोई सवाल नहीं" not in spoken(), spoken())
 
         dictate("यह 1875 में होता है", "यह शब्द पक्का नहीं: एक आठ सात पाँच")
         command("नहीं", "स्पेस दबाकर शब्द दोबारा बोलिए")
@@ -232,6 +274,16 @@ def main():
         hold("Control", "कितना समय बचा है")
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a long reply", wait_spoken("बचे हैं"), spoken())
+
+        # The same for "दोहराओ" replaying a long reply.
+        page.evaluate("window.__slowSpeech = true")
+        command("मदद", "उत्तर बोलने के लिए")
+        command("दोहराओ", "उत्तर बोलने के लिए")
+        time.sleep(0.3)
+        page.evaluate("window.__spoken = []")
+        hold("Control", "कितना समय बचा है")
+        page.evaluate("window.__slowSpeech = false")
+        check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
         page.screenshot(path=f"{ART}/3-exam-running.png")
 
         print("Reload and resume")

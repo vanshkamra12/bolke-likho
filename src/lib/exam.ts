@@ -1,20 +1,25 @@
-// ExamController: the whole voice flow of the student's exam, independent of React.
-// Core rule: write exactly what she says. Never correct, rephrase or translate.
-import type { ExamState, Flag, Segment } from "../types";
-import { COMMANDS, HELP_TEXT, looksLikeCommand, matchCommand, yesNo, type CommandId, type CommandMatch } from "./commands";
+// ExamController: the student's whole voice flow, independent of React.
+// Core rule: write exactly what she says. Never correct, rephrase or translate;
+// the only edits are ones she confirms herself ("हाँ", or re-saying a word).
+import type { ExamState, Flag, LogEntry, Segment } from "../types";
+import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord, type FlagRef } from "./answer";
+import { dueMinuteAlert, remainingSeconds } from "./clock";
+import { HELP_TEXT, looksLikeCommand, matchCommand, yesNo, type CommandId, type CommandMatch } from "./commands";
 import { findFlags } from "./flags";
+import { SAY } from "./phrases";
 import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
 import { saveAudio, saveState } from "./storage";
-import { applySpokenPunctuation, bareWord, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
+import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
 import { beepError, beepListen, isSpeaking, loadVoices, repeatLast, speak, stopSpeaking, tickStop, unlockAudio } from "./voice";
 
 export type HoldKind = "dictate" | "command";
 
+/** What the app is waiting for her to answer. */
 type Pending =
   | { kind: "confirmCommand"; match: CommandMatch }
   | { kind: "confirmSubmit" }
-  | { kind: "flag"; segId: string; flagIdx: number }
-  | { kind: "flagRetry"; segId: string; flagIdx: number }
+  | ({ kind: "flag" } & FlagRef)
+  | ({ kind: "flagRetry" } & FlagRef) // she said "no": the next Space hold re-says that word
   | { kind: "lowConfidence"; segId: string }
   | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number };
 
@@ -28,31 +33,48 @@ export interface Snapshot {
   waitingFor: string | null;
 }
 
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+/** Commands that make sense before "परीक्षा शुरू करो". */
+const BEFORE_START: CommandId[] = ["start", "help", "repeat", "time"];
+/** Below this the segment is read back for her to confirm. Chrome often reports 0 (unknown). */
+const LOW_CONFIDENCE = 0.6;
+/** Read-back speed for "आखिरी लाइन": slower than replies so she can check every word. */
+const READ_BACK_RATE = 0.7;
+/** A key held (or stuck) this long after time-up is released so the exam still submits. */
+const TIME_UP_GRACE_MS = 15_000;
+/** Noise must stay high for this many one-second ticks, so a cough does not trigger it. */
+const NOISE_TICKS = 4;
+const NOISE_ALERT_GAP_MS = 180_000;
+
+const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export class ExamController {
   private state: ExamState;
   private engine: Engine;
   private recorder = new Recorder();
+  private listeners = new Set<(s: Snapshot) => void>();
+  private disposed = false;
+
   private listening: HoldKind | null = null;
+  /** True while a finished hold is being recognised and handled. */
+  private busy = false;
+  /** A key pressed while `busy`; it starts as soon as the previous hold is done. */
+  private queuedHold: HoldKind | null = null;
   private interim = "";
   private lastSpoken = "";
+  private needsResume = false;
+
   private pending: Pending | null = null;
   private unclearReplies = 0;
-  private flagQueue: { segId: string; flagIdx: number }[] = [];
+  private flagQueue: FlagRef[] = [];
   private undoStack: string[] = [];
+
   private timer: number | undefined;
   private timeUp = false;
-  private needsResume = false;
-  private noiseBaseline = 0.01;
-  private loudChecks = 0;
-  private lastNoiseAlert = 0;
-  private busy = false; // true while a finished hold is being processed
-  /** A key pressed while the previous hold was still being processed; starts when free. */
-  private queuedHold: HoldKind | null = null;
   private timeUpAt = 0;
-  private disposed = false;
-  private listeners = new Set<(s: Snapshot) => void>();
+
+  private noiseBaseline = 0.01;
+  private loudTicks = 0;
+  private lastNoiseAlert = 0;
 
   constructor(state: ExamState, opts: { resumed?: boolean; noiseBaseline?: number } = {}) {
     this.state = state;
@@ -74,7 +96,7 @@ export class ExamController {
     this.needsResume = Boolean(opts.resumed && (state.status === "running" || state.status === "ready"));
   }
 
-  // ---- subscription ------------------------------------------------------------
+  // ---- subscription and state -------------------------------------------------
 
   subscribe(fn: (s: Snapshot) => void) {
     this.listeners.add(fn);
@@ -99,24 +121,29 @@ export class ExamController {
     this.listeners.forEach((fn) => fn(s));
   }
 
+  /** Autosave and re-render. The new top-level object lets React see the change. */
   private commit() {
     this.state = { ...this.state };
     saveState(this.state);
     this.emit();
   }
 
-  private log(kind: ExamState["log"][number]["kind"], detail: string) {
+  private log(kind: LogEntry["kind"], detail: string) {
     this.state.log = [...this.state.log, { t: Date.now(), kind, detail }];
   }
 
-  /** Queue a spoken reply. Never awaited, so a key press can always interrupt. */
-  private async say(text: string, rate?: number) {
+  /** Queue a spoken reply. Deliberately not awaited, so a key press can always cut it off. */
+  private say(text: string, rate?: number) {
     this.lastSpoken = text;
     this.emit();
     void speak(text, { rate });
   }
 
-  // ---- lifecycle -----------------------------------------------------------------
+  private currentSegments(): Segment[] {
+    return liveSegments(this.state.segments, this.state.current);
+  }
+
+  // ---- lifecycle --------------------------------------------------------------
 
   /** Called once the exam screen is open (after the teacher's click unlocked audio). */
   async open() {
@@ -129,16 +156,16 @@ export class ExamController {
       if (this.disposed) return;
       this.log("error", `microphone blocked (${(e as Error)?.name ?? "error"})`);
       this.commit();
-      await this.say("माइक बंद है, शिक्षक को बुलाइए।");
+      this.say(SAY.micBlocked);
       return;
     }
     if (this.disposed) return this.recorder.close();
     if (this.needsResume) return; // wait for her first key press
-    if (this.state.status === "ready") await this.greet();
+    if (this.state.status === "ready") this.greet();
   }
 
   private greet() {
-    return this.say(`नमस्ते ${this.state.config.studentName}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`);
+    this.say(SAY.greet(this.state.config.studentName));
   }
 
   dispose() {
@@ -155,26 +182,23 @@ export class ExamController {
     unlockAudio();
     this.recorder.resume();
     this.emit();
-    if (this.state.status === "ready") return this.greet();
-    await this.say(`परीक्षा जारी: प्रश्न ${this.state.current}। ${this.timeLeftText()}`);
+    if (this.state.status === "ready") this.greet();
+    else this.say(SAY.resumed(this.state.current, SAY.timeLeft(this.remainingSec())));
   }
 
-  // ---- holding keys ----------------------------------------------------------------
+  // ---- holding keys -----------------------------------------------------------
 
   async startHold(kind: HoldKind) {
     if (this.listening || this.disposed) return;
     if (this.busy) {
-      // She pressed again while the last hold was still being processed (up to ~2 s).
-      // Ignoring it silently lost what she said next; start as soon as we are free.
+      // Processing the last hold takes up to ~2 s. Ignoring a press during that
+      // time silently lost what she said next, so start it as soon as we are free.
       this.queuedHold = kind;
       return;
     }
     stopSpeaking();
     this.recorder.resume();
-    if (this.state.status === "submitted") {
-      await this.say("परीक्षा जमा हो चुकी है।");
-      return;
-    }
+    if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
     this.listening = kind;
     this.interim = "";
     this.emit();
@@ -183,14 +207,14 @@ export class ExamController {
     if (this.listening === kind) beepListen(); // beep only once the mic is live
   }
 
-  /** `tooShort` holds (< 0.4 s) are thrown away silently. */
+  /** `tooShort` holds (< 0.4 s, or cancelled by another key) are thrown away silently. */
   async endHold(kind: HoldKind, tooShort: boolean) {
     if (this.queuedHold === kind && this.listening !== kind) {
       // Released before the mic could open: tell her, rather than lose it silently.
       this.queuedHold = null;
       if (!tooShort) {
         beepError();
-        void this.say("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
+        this.say(SAY.nothingHeard);
       }
       return;
     }
@@ -199,25 +223,14 @@ export class ExamController {
     this.busy = true;
     this.emit();
     tickStop();
-    const audio = await this.recorder.stop();
-    if (tooShort) {
-      this.engine.abort();
-      this.busy = false;
+    try {
+      const audio = await this.recorder.stop();
+      if (tooShort) return this.engine.abort();
+      const heard = await this.recognise(audio);
       this.interim = "";
-      this.emit();
-      return;
-    }
-    let heard: Heard;
-    try {
-      heard = await this.engine.stop(audio);
-    } catch {
-      heard = { text: "", confidence: 0, error: "other" };
-    }
-    this.interim = "";
-    try {
       if (heard.error === "not-allowed") {
         beepError();
-        await this.say("माइक बंद है, शिक्षक को बुलाइए।");
+        this.say(SAY.micBlocked);
       } else if (kind === "command") {
         await this.onCommand(heard);
       } else {
@@ -225,15 +238,9 @@ export class ExamController {
       }
     } finally {
       this.busy = false;
+      this.interim = "";
       this.emit();
-      if (this.timeUp && this.state.status === "running") {
-        this.queuedHold = null;
-        await this.submit(true);
-      } else if (this.queuedHold) {
-        const next = this.queuedHold;
-        this.queuedHold = null;
-        void this.startHold(next);
-      }
+      await this.afterHold();
     }
   }
 
@@ -243,203 +250,240 @@ export class ExamController {
     if (this.listening) return this.endHold(this.listening, tooShort);
   }
 
-  // ---- commands --------------------------------------------------------------------
+  private async recognise(audio: Blob | null): Promise<Heard> {
+    try {
+      return await this.engine.stop(audio);
+    } catch {
+      return { text: "", confidence: 0, error: "other" };
+    }
+  }
+
+  /** Time-up waits for the hold in progress; a key pressed meanwhile starts now. */
+  private async afterHold() {
+    if (this.timeUp && this.state.status === "running") {
+      this.queuedHold = null;
+      await this.submit(true);
+    } else if (this.queuedHold) {
+      const next = this.queuedHold;
+      this.queuedHold = null;
+      void this.startHold(next);
+    }
+  }
+
+  // ---- commands ---------------------------------------------------------------
 
   private async onCommand(heard: Heard) {
     const text = heard.text.trim();
-    if (!text) {
-      if (heard.error === "network") await this.say("इंटरनेट गया। दोबारा कोशिश कीजिए।");
-      else await this.say("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
-      return;
-    }
+    if (!text) return this.say(heard.error === "network" ? SAY.networkLost : SAY.nothingHeard);
     this.log("command", `heard: ${text}`);
 
-    if (this.pending && this.pending.kind !== "flagRetry") {
-      const yn = yesNo(text);
-      if (yn !== null) {
-        this.unclearReplies = 0;
-        await this.resolvePending(yn);
-        return;
-      }
-      // A different clear command cancels the question and runs.
-      const m = matchCommand(text);
-      if (m.decision === "run" && m.id && m.id !== "yes" && m.id !== "no") {
-        this.clearPending();
-        await this.run(m.id, m.n);
-        return;
-      }
-      if (this.unclearReplies === 0) {
-        this.unclearReplies++;
-        await this.askPendingAgain();
-      } else {
-        this.unclearReplies = 0;
-        await this.resolvePending(false);
-      }
-      return;
-    }
-
-    if (this.pending?.kind === "flagRetry") this.clearPending(); // she moved on
+    if (this.pending && this.pending.kind !== "flagRetry") return this.answerPending(text);
 
     const m = matchCommand(text);
+    if (this.pending?.kind === "flagRetry") {
+      if (isRepeat(m)) {
+        void repeatLast(); // re-hear the instruction and keep waiting for the word
+        return;
+      }
+      this.clearPending(); // she moved on
+    }
     if (m.decision === "run" && m.id) {
       await this.run(m.id, m.n);
     } else if (m.decision === "confirm" && m.id) {
       this.pending = { kind: "confirmCommand", match: m };
-      await this.say(`क्या आपने कहा: ${m.canonical}? हाँ या नहीं।`);
+      this.say(SAY.didYouSay(m.canonical ?? ""));
     } else {
       beepError();
-      await this.say("समझ नहीं आया। मदद के लिए बोलिए: मदद।");
+      this.say(SAY.notUnderstood);
     }
     this.commit();
   }
 
-  private async run(id: CommandId, n?: number) {
-    const s = this.state;
-    const always: CommandId[] = ["start", "help", "repeat", "time"];
-    if (s.status === "ready" && !always.includes(id)) {
-      await this.say("पहले बोलिए: परीक्षा शुरू करो।");
+  /** A command-key reply while a yes/no question is open. */
+  private async answerPending(text: string) {
+    const yn = yesNo(text);
+    if (yn !== null) {
+      this.unclearReplies = 0;
+      return this.resolvePending(yn);
+    }
+    const m = matchCommand(text);
+    if (isRepeat(m)) {
+      void repeatLast(); // "दोहराओ" re-says the question; it must not cancel it
       return;
     }
+    // Any other clear command cancels the question and runs.
+    if (m.decision === "run" && m.id && m.id !== "yes" && m.id !== "no") {
+      this.clearPending();
+      return this.run(m.id, m.n);
+    }
+    // First unclear reply: ask again. Second: take it as "no", the safe answer.
+    if (this.unclearReplies === 0) {
+      this.unclearReplies++;
+      return this.askPendingAgain();
+    }
+    this.unclearReplies = 0;
+    return this.resolvePending(false);
+  }
+
+  private async run(id: CommandId, n?: number) {
+    const s = this.state;
+    if (s.status === "ready" && !BEFORE_START.includes(id)) return this.say(SAY.startFirst);
     this.log("command", id + (n ? ` ${n}` : ""));
     switch (id) {
       case "start":
-        if (s.status === "running") return this.say("परीक्षा पहले से चल रही है।");
-        s.status = "running";
-        s.startedAt = Date.now();
-        s.current = 1;
-        this.commit();
-        await this.say(`${s.config.questions.length} प्रश्न, ${s.config.minutes} मिनट। शुरू।`);
-        return this.readQuestion(1);
+        return this.startExam();
       case "readQuestion":
         return this.readQuestion(n ?? s.current);
       case "repeatQuestion":
         return this.readQuestion(s.current);
       case "next":
-        if (s.current >= s.config.questions.length) return this.say("यह आखिरी प्रश्न है।");
+        if (s.current >= s.config.questions.length) return this.say(SAY.lastQuestion);
         return this.readQuestion(s.current + 1);
       case "prev":
-        if (s.current <= 1) return this.say("यह पहला प्रश्न है।");
+        if (s.current <= 1) return this.say(SAY.firstQuestion);
         return this.readQuestion(s.current - 1);
-      case "lastLine": {
-        const seg = this.liveSegments(s.current).at(-1);
-        if (!seg) return this.say(`प्रश्न ${s.current} में अभी कुछ नहीं लिखा।`);
-        if (seg.audioOnly) return this.say("यह हिस्सा केवल आवाज़ में सुरक्षित है।");
-        return this.say(wordsToText(seg.words), 0.7);
-      }
-      case "fullAnswer": {
-        const segs = this.liveSegments(s.current);
-        if (!segs.length) return this.say(`प्रश्न ${s.current} में अभी कुछ नहीं लिखा।`);
-        const text = segs
-          .map((seg, i) => `हिस्सा ${i + 1}। ${seg.audioOnly ? "केवल आवाज़।" : wordsToText(seg.words)}`)
-          .join(" ");
-        return this.say(text);
-      }
-      case "delete": {
-        const seg = this.liveSegments(s.current).at(-1);
-        if (!seg) return this.say("हटाने को कुछ नहीं है।");
-        seg.deleted = true;
-        this.undoStack.push(seg.id);
-        this.flagQueue = this.flagQueue.filter((f) => f.segId !== seg.id);
-        this.log("edit", `deleted segment ${seg.id}: ${wordsToText(seg.words)}`);
-        this.commit();
-        return this.say(`हटा दिया: ${seg.words.filter((w) => w !== "\n").slice(0, 3).join(" ")}।`);
-      }
-      case "undo": {
-        const id2 = this.undoStack.pop();
-        const seg = s.segments.find((x) => x.id === id2);
-        if (!seg) return this.say("वापस लाने को कुछ नहीं है।");
-        seg.deleted = false;
-        s.current = seg.q;
-        this.log("edit", `restored segment ${seg.id}`);
-        this.commit();
-        return this.say("वापस आ गया।");
-      }
-      case "checkWords": {
-        this.flagQueue = [];
-        for (const seg of this.liveSegments(s.current)) {
-          seg.flags.forEach((f, i) => {
-            if (f.status === "open") this.flagQueue.push({ segId: seg.id, flagIdx: i });
-          });
-        }
-        if (!this.flagQueue.length) return this.say("जाँचने को कोई शब्द नहीं है।");
+      case "lastLine":
+        return this.readLastLine();
+      case "fullAnswer":
+        return this.readFullAnswer();
+      case "delete":
+        return this.deleteLast();
+      case "undo":
+        return this.undoDelete();
+      case "checkWords":
+        this.flagQueue = openFlagRefs(this.currentSegments());
+        if (!this.flagQueue.length) return this.say(SAY.noWordsToCheck);
         return this.nextFlag();
-      }
       case "time":
-        if (s.status !== "running") return this.say(`कुल समय ${s.config.minutes} मिनट है।`);
-        return this.say(this.timeLeftText());
+        return this.say(s.status === "running" ? SAY.timeLeft(this.remainingSec()) : SAY.totalTime(s.config.minutes));
       case "repeat":
-        return repeatLast();
+        // Not awaited: holding the hold open until the replay ends meant a key
+        // press could not interrupt it.
+        void repeatLast();
+        return;
       case "help":
         return this.say(HELP_TEXT);
-      case "submit": {
-        const answered = s.config.questions.filter((q) => this.liveSegments(q.n).length > 0).map((q) => q.n);
-        const blank = s.config.questions.filter((q) => !answered.includes(q.n)).map((q) => q.n);
-        const blankText = blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : "";
-        this.pending = { kind: "confirmSubmit" };
-        return this.say(`${answered.length} प्रश्नों के उत्तर${blankText}। जमा करने के लिए बोलिए: हाँ जमा करो।`);
-      }
+      case "submit":
+        return this.askSubmit();
       case "yes":
       case "no":
-        return this.say("अभी कोई सवाल नहीं पूछा गया।");
+        return this.say(SAY.nothingAsked);
     }
   }
 
-  private async readQuestion(n: number) {
-    const q = this.state.config.questions.find((x) => x.n === n);
-    if (!q) return this.say(`प्रश्न ${n} नहीं है। कुल ${this.state.config.questions.length} प्रश्न हैं।`);
+  private startExam() {
+    const s = this.state;
+    if (s.status === "running") return this.say(SAY.alreadyRunning);
+    s.status = "running";
+    s.startedAt = Date.now();
+    s.current = 1;
+    this.commit();
+    this.say(SAY.started(s.config.questions.length, s.config.minutes));
+    this.readQuestion(1);
+  }
+
+  private readQuestion(n: number) {
+    const { questions } = this.state.config;
+    const q = questions.find((x) => x.n === n);
+    if (!q) return this.say(SAY.noSuchQuestion(n, questions.length));
     this.state.current = n;
     this.commit();
-    await this.say(`प्रश्न ${n}। ${q.text}`);
+    this.say(SAY.question(n, q.text));
   }
 
-  // ---- dictation ---------------------------------------------------------------------
+  private readLastLine() {
+    const seg = this.currentSegments().at(-1);
+    if (!seg) return this.say(SAY.nothingWritten(this.state.current));
+    if (seg.audioOnly) return this.say(SAY.audioOnlyPart);
+    this.say(wordsToText(seg.words), READ_BACK_RATE);
+  }
+
+  private readFullAnswer() {
+    const segs = this.currentSegments();
+    if (!segs.length) return this.say(SAY.nothingWritten(this.state.current));
+    this.say(segs.map((seg, i) => SAY.answerPart(i + 1, seg.audioOnly ? null : wordsToText(seg.words))).join(" "));
+  }
+
+  private deleteLast() {
+    const seg = this.currentSegments().at(-1);
+    if (!seg) return this.say(SAY.nothingToDelete);
+    this.softDelete(seg, `deleted segment ${seg.id}: ${wordsToText(seg.words)}`);
+    this.say(SAY.deleted(preview(seg.words)));
+  }
+
+  /** Deleted segments stay in state (and on the teacher's log) so "वापस लाओ" can restore them. */
+  private softDelete(seg: Segment, logDetail: string) {
+    seg.deleted = true;
+    this.undoStack.push(seg.id);
+    this.flagQueue = this.flagQueue.filter((f) => f.segId !== seg.id);
+    this.log("edit", logDetail);
+    this.commit();
+  }
+
+  private undoDelete() {
+    const id = this.undoStack.pop();
+    const seg = this.state.segments.find((x) => x.id === id);
+    if (!seg) return this.say(SAY.nothingToRestore);
+    seg.deleted = false;
+    this.state.current = seg.q;
+    this.log("edit", `restored segment ${seg.id}`);
+    this.commit();
+    this.say(SAY.restored);
+  }
+
+  private askSubmit() {
+    const { answered, blank } = answerProgress(this.state.config.questions, this.state.segments);
+    this.pending = { kind: "confirmSubmit" };
+    this.say(SAY.submitSummary(answered.length, blank));
+  }
+
+  // ---- dictation --------------------------------------------------------------
 
   private async onDictation(heard: Heard, audio: Blob | null) {
-    const s = this.state;
-    if (s.status !== "running") {
-      await this.say("पहले कंट्रोल दबाकर बोलिए: परीक्षा शुरू करो।");
-      return;
-    }
+    if (this.state.status !== "running") return this.say(SAY.dictateBeforeStart);
     const text = heard.text.trim();
 
     // Re-saying a doubtful word: replace only that word.
-    if (this.pending?.kind === "flagRetry") return this.onFlagRetry(text);
-    // Pressing Space during any question skips it and keeps dictating.
+    if (this.pending?.kind === "flagRetry") return this.onFlagRetry(this.pending, text);
+    // Pressing Space during any other question skips it and keeps dictating.
     if (this.pending) this.clearPending();
 
     if (!text) {
-      if (heard.error === "network" && audio) {
-        const n = s.segments.filter((x) => x.audioOnly).length + 1;
-        await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true);
-        return this.say("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।");
-      }
-      return this.say("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
+      if (heard.error === "network" && audio) return this.keepAudioOnly(audio);
+      return this.say(SAY.nothingHeard);
     }
 
+    // She may have held Space instead of Ctrl for a command: ask rather than write it.
     const cmd = looksLikeCommand(text);
     if (cmd) {
       this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence };
-      return this.say("क्या यह आदेश था? हाँ या नहीं।");
+      return this.say(SAY.wasItCommand);
     }
     await this.acceptDictation(text, audio, heard.confidence);
+  }
+
+  /** Recognition needs the internet; without it, keep her recording so nothing is lost. */
+  private async keepAudioOnly(audio: Blob) {
+    const n = this.state.segments.filter((x) => x.audioOnly).length + 1;
+    await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true);
+    this.say(SAY.audioKept);
   }
 
   private async acceptDictation(text: string, audio: Blob | null, confidence: number) {
     const words = applySpokenPunctuation(text);
     const seg = await this.addSegment(words, audio, confidence, false);
-    await this.say(`प्रश्न ${seg.q} में लिख लिया।`);
-    if (confidence > 0 && confidence < 0.6) {
+    this.say(SAY.written(seg.q));
+    if (confidence > 0 && confidence < LOW_CONFIDENCE) {
       this.pending = { kind: "lowConfidence", segId: seg.id };
-      return this.say(`पक्का नहीं सुना। आपने कहा: ${wordsToText(words)}। सही है?`);
+      return this.say(SAY.unsureHeard(wordsToText(words)));
     }
-    this.flagQueue = seg.flags.map((_, i) => ({ segId: seg.id, flagIdx: i }));
-    if (this.flagQueue.length) await this.nextFlag();
+    return this.checkFlags(seg);
   }
 
   private async addSegment(words: string[], audio: Blob | null, confidence: number, audioOnly: boolean): Promise<Segment> {
     const s = this.state;
     const seg: Segment = {
-      id: uid(),
+      id: newId(),
       q: s.current,
       words,
       flags: audioOnly ? [] : findFlags(words, s.config.questions, s.config.glossary),
@@ -454,62 +498,70 @@ export class ExamController {
     return seg;
   }
 
-  // ---- doubtful words -----------------------------------------------------------------
+  // ---- doubtful words ---------------------------------------------------------
 
-  private findFlag(segId: string, flagIdx: number): { seg: Segment; flag: Flag } | null {
-    const seg = this.state.segments.find((x) => x.id === segId);
-    const flag = seg?.flags[flagIdx];
+  private checkFlags(seg: Segment) {
+    this.flagQueue = openFlagRefs([seg]);
+    return this.nextFlag();
+  }
+
+  private findFlag(ref: FlagRef): { seg: Segment; flag: Flag } | null {
+    const seg = this.state.segments.find((x) => x.id === ref.segId);
+    const flag = seg?.flags[ref.flagIdx];
     return seg && flag ? { seg, flag } : null;
   }
 
-  private async nextFlag(): Promise<void> {
-    const item = this.flagQueue.shift();
-    if (!item) return;
-    const found = this.findFlag(item.segId, item.flagIdx);
+  private nextFlag(): void {
+    const ref = this.flagQueue.shift();
+    if (!ref) return;
+    const found = this.findFlag(ref);
     if (!found || found.flag.status !== "open") return this.nextFlag();
-    this.pending = { kind: "flag", ...item };
-    await this.askFlag(found.flag);
+    this.pending = { kind: "flag", ...ref };
+    this.askFlag(found.flag);
   }
 
-  private async askFlag(flag: Flag) {
-    if (flag.suggestion) return this.say(`क्या आपका मतलब ${flag.suggestion} है?`);
-    const spoken = hasDigit(flag.word) ? digitsToHindiWords(flag.word) : flag.word;
-    return this.say(`यह शब्द पक्का नहीं: ${spoken}। सही है?`);
+  private askFlag(flag: Flag) {
+    if (flag.suggestion) return this.say(SAY.glossaryMeant(flag.suggestion));
+    // "1875" is read digit by digit: a misheard year is easier to catch that way.
+    this.say(SAY.wordUnsure(hasDigit(flag.word) ? digitsToHindiWords(flag.word) : flag.word));
   }
 
-  private async onFlagRetry(text: string) {
-    const p = this.pending as Extract<Pending, { kind: "flagRetry" }>;
-    const found = this.findFlag(p.segId, p.flagIdx);
+  private fixWord(seg: Segment, flag: Flag, replacement: string, reason: string) {
+    seg.words = replaceWord(seg.words, flag.index, replacement);
+    this.log("edit", `word "${flag.word}" -> "${replacement}" (${reason})`);
+    flag.status = "fixed";
+    flag.word = replacement;
+    this.commit();
+  }
+
+  private onFlagRetry(ref: FlagRef, text: string) {
+    const found = this.findFlag(ref);
     if (!found) return this.clearPending();
     const { seg, flag } = found;
     if (!text) {
       flag.misses++;
       if (flag.misses >= 2) return this.markUnresolved(flag);
-      return this.say("दोबारा बोलिए, या स्पेलिंग बोलिए।");
+      return this.say(SAY.sayAgainOrSpell);
     }
-    const replacement = lettersToWord(text) ?? text.trim().split(/\s+/).join(" ");
-    const old = seg.words[flag.index];
-    const tail = old.slice(bareWord(old).length); // keep its punctuation
-    seg.words = seg.words.map((w, i) => (i === flag.index ? replacement + tail : w));
-    flag.status = "fixed";
-    flag.word = replacement;
-    this.log("edit", `word "${bareWord(old)}" -> "${replacement}" (student re-said it)`);
+    // A spelled word ("सी एच एल") becomes letters; anything else is used as said.
+    const replacement = lettersToWord(text) ?? text.split(/\s+/).join(" ");
     this.pending = null;
-    this.commit();
-    await this.say(`बदल दिया: ${replacement}।`);
-    await this.nextFlag();
+    this.fixWord(seg, flag, replacement, "student re-said it");
+    this.say(SAY.replaced(replacement));
+    this.nextFlag();
   }
 
-  private async markUnresolved(flag: Flag) {
+  /** After two failed re-tries the word stays as heard, marked [?] for the teacher. */
+  private markUnresolved(flag: Flag) {
     flag.status = "unresolved";
     this.pending = null;
     this.log("edit", `word "${flag.word}" left marked [?]`);
     this.commit();
-    await this.say("निशान लगा दिया।");
-    await this.nextFlag();
+    this.say(SAY.markedUnresolved);
+    this.nextFlag();
   }
 
-  // ---- pending questions -----------------------------------------------------------------
+  // ---- yes/no questions -------------------------------------------------------
 
   private clearPending() {
     this.pending = null;
@@ -517,17 +569,23 @@ export class ExamController {
     this.unclearReplies = 0;
   }
 
-  private async askPendingAgain() {
+  private askPendingAgain() {
     const p = this.pending;
-    if (!p) return;
-    if (p.kind === "flag") {
-      const f = this.findFlag(p.segId, p.flagIdx);
-      if (f) return this.askFlag(f.flag);
+    switch (p?.kind) {
+      case "flag": {
+        const found = this.findFlag(p);
+        if (found) this.askFlag(found.flag);
+        return;
+      }
+      case "confirmSubmit":
+        return this.say(SAY.confirmSubmitAgain);
+      case "confirmCommand":
+        return this.say(SAY.didYouSay(p.match.canonical ?? ""));
+      case "wasCommand":
+        return this.say(SAY.wasItCommand);
+      case "lowConfidence":
+        return this.say(SAY.isItRight);
     }
-    if (p.kind === "confirmSubmit") return this.say("जमा करने के लिए बोलिए: हाँ जमा करो। नहीं तो बोलिए: नहीं।");
-    if (p.kind === "confirmCommand") return this.say(`क्या आपने कहा: ${p.match.canonical}? हाँ या नहीं।`);
-    if (p.kind === "wasCommand") return this.say("क्या यह आदेश था? हाँ या नहीं।");
-    if (p.kind === "lowConfidence") return this.say("सही है? हाँ या नहीं।");
   }
 
   private async resolvePending(yes: boolean) {
@@ -537,54 +595,43 @@ export class ExamController {
     switch (p.kind) {
       case "confirmCommand":
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
-        return this.say("ठीक है, कुछ नहीं किया।");
+        return this.say(SAY.nothingDone);
       case "confirmSubmit":
         if (yes) return this.submit(false);
-        return this.say("परीक्षा जारी है।");
+        return this.say(SAY.examContinues);
       case "wasCommand":
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
         return this.acceptDictation(p.text, p.audio, p.confidence);
       case "lowConfidence": {
         const seg = this.state.segments.find((x) => x.id === p.segId);
         if (!seg) return;
-        if (yes) {
-          this.flagQueue = seg.flags.map((_, i) => ({ segId: seg.id, flagIdx: i }));
-          return this.nextFlag();
-        }
-        seg.deleted = true;
-        this.undoStack.push(seg.id);
-        this.log("edit", `student rejected low-confidence segment ${seg.id}`);
-        this.commit();
-        return this.say("हटा दिया, दोबारा बोलिए।");
+        if (yes) return this.checkFlags(seg);
+        this.softDelete(seg, `student rejected low-confidence segment ${seg.id}`);
+        return this.say(SAY.rejectedSegment);
       }
       case "flag": {
-        const found = this.findFlag(p.segId, p.flagIdx);
+        const found = this.findFlag(p);
         if (!found) return this.nextFlag();
         const { seg, flag } = found;
-        if (yes) {
-          if (flag.suggestion) {
-            const old = seg.words[flag.index];
-            const tail = old.slice(bareWord(old).length);
-            seg.words = seg.words.map((w, i) => (i === flag.index ? flag.suggestion + tail : w));
-            flag.status = "fixed";
-            this.log("edit", `word "${flag.word}" -> "${flag.suggestion}" (student confirmed glossary spelling)`);
-            flag.word = flag.suggestion;
-          } else {
-            flag.status = "kept";
-            this.log("edit", `word "${flag.word}" confirmed by student`);
-          }
-          this.commit();
-          return this.nextFlag();
+        if (!yes) {
+          this.pending = { kind: "flagRetry", segId: p.segId, flagIdx: p.flagIdx };
+          return this.say(SAY.resayWord);
         }
-        this.pending = { kind: "flagRetry", segId: p.segId, flagIdx: p.flagIdx };
-        return this.say("स्पेस दबाकर शब्द दोबारा बोलिए, या स्पेलिंग बोलिए।");
+        if (flag.suggestion) {
+          this.fixWord(seg, flag, flag.suggestion, "student confirmed glossary spelling");
+        } else {
+          flag.status = "kept";
+          this.log("edit", `word "${flag.word}" confirmed by student`);
+          this.commit();
+        }
+        return this.nextFlag();
       }
       case "flagRetry":
         return;
     }
   }
 
-  // ---- submit and timer ---------------------------------------------------------------------
+  // ---- submit, timer and noise ------------------------------------------------
 
   async submit(timeUp: boolean) {
     const s = this.state;
@@ -594,22 +641,12 @@ export class ExamController {
     this.clearPending();
     this.log("system", timeUp ? "time up: auto-submitted" : "submitted by student");
     this.commit();
-    await this.say(timeUp ? "समय समाप्त। आपके उत्तर जमा हो गए।" : "जमा हो गया। आपके उत्तर शिक्षक के पास हैं।");
+    this.say(timeUp ? SAY.timeUpSubmitted : SAY.submitted);
   }
 
   remainingSec(): number {
     const s = this.state;
-    if (!s.startedAt) return s.config.minutes * 60;
-    const end = s.submittedAt ?? Date.now();
-    return Math.max(0, Math.round(s.config.minutes * 60 - (end - s.startedAt) / 1000));
-  }
-
-  private timeLeftText(): string {
-    const sec = this.remainingSec();
-    if (sec < 60) return `${sec} सेकंड बचे हैं।`;
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return s ? `${m} मिनट ${s} सेकंड बचे हैं।` : `${m} मिनट बचे हैं।`;
+    return remainingSeconds(s.config.minutes, s.startedAt, s.submittedAt ?? Date.now());
   }
 
   private tick() {
@@ -617,43 +654,44 @@ export class ExamController {
     if (s.status !== "running") return;
     const sec = this.remainingSec();
     this.emit();
-    if (sec <= 0) {
-      if (!this.timeUp) this.timeUpAt = Date.now();
-      this.timeUp = true;
-      if (!this.listening && !this.busy) void this.submit(true);
-      // Her last sentence is kept, but a key held (or stuck) long after time-up
-      // must not block the auto-submit forever.
-      else if (this.listening && Date.now() - this.timeUpAt > 15_000) void this.endActiveHold(false);
-      return;
-    }
+    if (sec <= 0) return this.onTimeUp();
+    // Never talk over her, and stay quiet until her first key press after a reload.
     if (this.listening || this.busy || this.needsResume) return;
-    for (const m of [5, 1]) {
-      if (sec <= m * 60 && sec > m * 60 - 30 && s.config.minutes > m && !s.announced.includes(m)) {
-        s.announced = [...s.announced, m];
-        this.commit();
-        void this.say(`${m} मिनट बचे हैं।`);
-        return;
-      }
+    const alert = dueMinuteAlert(sec, s.config.minutes, s.announced);
+    if (alert !== null) {
+      s.announced = [...s.announced, alert];
+      this.commit();
+      return this.say(SAY.minutesLeft(alert));
     }
     this.checkNoise();
   }
 
+  private onTimeUp() {
+    if (!this.timeUp) {
+      this.timeUp = true;
+      this.timeUpAt = Date.now();
+    }
+    // Her last sentence is kept (afterHold submits), but a key held or stuck long
+    // after time-up must not block the auto-submit forever.
+    if (!this.listening && !this.busy) void this.submit(true);
+    else if (this.listening && Date.now() - this.timeUpAt > TIME_UP_GRACE_MS) void this.endActiveHold(false);
+  }
+
   private checkNoise() {
+    // Our own voice through the speakers would read as noise.
     if (isSpeaking() || !this.recorder.ready) return;
     const level = this.recorder.level();
     const loud = level > Math.max(0.04, this.noiseBaseline * 3);
-    this.loudChecks = loud ? this.loudChecks + 1 : 0;
-    if (this.loudChecks >= 4 && Date.now() - this.lastNoiseAlert > 180_000) {
+    this.loudTicks = loud ? this.loudTicks + 1 : 0;
+    if (this.loudTicks >= NOISE_TICKS && Date.now() - this.lastNoiseAlert > NOISE_ALERT_GAP_MS) {
       this.lastNoiseAlert = Date.now();
-      this.loudChecks = 0;
+      this.loudTicks = 0;
       this.log("system", `background noise high (rms ${level.toFixed(3)})`);
-      void this.say("शोर ज़्यादा है, माइक पास रखें।");
+      this.say(SAY.noisy);
     }
-  }
-
-  private liveSegments(q: number): Segment[] {
-    return this.state.segments.filter((x) => x.q === q && !x.deleted);
   }
 }
 
-export { COMMANDS };
+function isRepeat(m: CommandMatch): boolean {
+  return m.decision === "run" && m.id === "repeat";
+}

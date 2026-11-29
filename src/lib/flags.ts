@@ -5,19 +5,25 @@ import { bareWord, editDistance, hasDigit, hasLatin, normalizeForMatch } from ".
 
 export const MAX_FLAGS_PER_SEGMENT = 3;
 
-/** Words that already appear in the question paper are trusted (e.g. "1857", "GDP"). */
+/**
+ * Words that already appear in the question paper are trusted (e.g. "1857", "GDP").
+ * Punctuation is trimmed from both ends, so "(GDP)" or "1857:" still counts.
+ */
 export function paperWords(questions: Question[]): Set<string> {
   const set = new Set<string>();
   for (const q of questions) {
     for (const w of q.text.split(/\s+/)) {
-      const b = bareWord(w).toLowerCase();
+      const b = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}\p{M}]+$/gu, "").toLowerCase();
       if (b) set.add(b);
     }
   }
   return set;
 }
 
-/** Find the glossary term a word is close to (1–2 edits), but not equal to. */
+/**
+ * The glossary term a word is close to but not equal to: 1 edit for short
+ * terms, 2 for longer ones; a looser limit would flag ordinary Hindi words.
+ */
 export function nearGlossary(word: string, glossary: GlossaryTerm[]): GlossaryTerm | null {
   const w = normalizeForMatch(bareWord(word));
   if (w.length < 3) return null;
@@ -42,9 +48,9 @@ export function nearGlossary(word: string, glossary: GlossaryTerm[]): GlossaryTe
  */
 export function findFlags(words: string[], questions: Question[], glossary: GlossaryTerm[]): Flag[] {
   const trusted = paperWords(questions);
+  // Word by word, so a two-word term ("carbon dioxide") trusts both words.
   for (const g of glossary) {
-    trusted.add(g.english.toLowerCase());
-    trusted.add(g.hindi.toLowerCase());
+    for (const w of `${g.english} ${g.hindi}`.split(/\s+/)) if (w) trusted.add(w.toLowerCase());
   }
   const flags: Flag[] = [];
   words.forEach((raw, index) => {

@@ -1,4 +1,5 @@
-// Voice command recognition. Pure functions, unit tested in commands.test.ts.
+// Voice command recognition: fuzzy matching of what she said against the
+// command phrases. Pure functions, unit tested in commands.test.ts.
 import { extractNumber, normalizeForMatch, similarity } from "./text";
 
 export type CommandId =
@@ -41,7 +42,11 @@ export const COMMANDS: Record<CommandId, string[]> = {
   no: ["नहीं", "ना", "नहीं जी", "no", "नो", "गलत"],
 };
 
-/** Commands that change answers need a clearer match before running unasked. */
+/**
+ * A match at or above RUN_AT runs at once; between ASK_AT and RUN_AT the app
+ * reads the command back and asks "हाँ या नहीं" first, so a half-heard phrase
+ * cannot run the wrong command.
+ */
 const RUN_AT = 0.85;
 const ASK_AT = 0.6;
 
@@ -61,7 +66,7 @@ for (const [id, variants] of Object.entries(COMMANDS) as [CommandId, string[]][]
   }
 }
 
-/** Score heard text against one normalised variant. */
+/** Similarity of heard text to one normalised variant, 0..1. */
 function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean): number {
   const target = hasNum ? heardWithHash : heardNorm;
   let s = similarity(target, variant);

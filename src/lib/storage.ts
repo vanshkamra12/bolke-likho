@@ -27,7 +27,7 @@ export function clearState() {
   try {
     localStorage.removeItem(STATE_KEY);
   } catch {
-    /* ignore */
+    /* storage blocked: there is nothing saved to clear */
   }
   void clearAudio();
 }

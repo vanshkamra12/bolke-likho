@@ -1,0 +1,74 @@
+// Everything the app says to the student during the exam, in one place, so the
+// wording stays consistent and reviewers who do not read Hindi can follow the
+// flow from the English names. HELP_TEXT lives with the commands it lists.
+
+export const SAY = {
+  greet: (name: string) =>
+    `नमस्ते ${name}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`,
+  resumed: (q: number, timeLeft: string) => `परीक्षा जारी: प्रश्न ${q}। ${timeLeft}`,
+  micBlocked: "माइक बंद है, शिक्षक को बुलाइए।",
+  noisy: "शोर ज़्यादा है, माइक पास रखें।",
+
+  // Hearing problems
+  nothingHeard: "कुछ सुनाई नहीं दिया, दोबारा बोलिए।",
+  networkLost: "इंटरनेट गया। दोबारा कोशिश कीजिए।",
+  audioKept: "इंटरनेट गया, आपकी आवाज़ सुरक्षित है।",
+  notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
+
+  // Exam state
+  startFirst: "पहले बोलिए: परीक्षा शुरू करो।",
+  dictateBeforeStart: "पहले कंट्रोल दबाकर बोलिए: परीक्षा शुरू करो।",
+  alreadyRunning: "परीक्षा पहले से चल रही है।",
+  alreadySubmitted: "परीक्षा जमा हो चुकी है।",
+  started: (questions: number, minutes: number) => `${questions} प्रश्न, ${minutes} मिनट। शुरू।`,
+  totalTime: (minutes: number) => `कुल समय ${minutes} मिनट है।`,
+  minutesLeft: (m: number) => `${m} मिनट बचे हैं।`,
+  timeLeft(sec: number): string {
+    if (sec < 60) return `${sec} सेकंड बचे हैं।`;
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return s ? `${m} मिनट ${s} सेकंड बचे हैं।` : `${m} मिनट बचे हैं।`;
+  },
+
+  // Questions
+  question: (n: number, text: string) => `प्रश्न ${n}। ${text}`,
+  noSuchQuestion: (n: number, total: number) => `प्रश्न ${n} नहीं है। कुल ${total} प्रश्न हैं।`,
+  firstQuestion: "यह पहला प्रश्न है।",
+  lastQuestion: "यह आखिरी प्रश्न है।",
+
+  // Reading back and editing the answer
+  written: (q: number) => `प्रश्न ${q} में लिख लिया।`,
+  nothingWritten: (q: number) => `प्रश्न ${q} में अभी कुछ नहीं लिखा।`,
+  audioOnlyPart: "यह हिस्सा केवल आवाज़ में सुरक्षित है।",
+  answerPart: (i: number, text: string | null) => `हिस्सा ${i}। ${text ?? "केवल आवाज़।"}`,
+  deleted: (preview: string) => `हटा दिया: ${preview}।`,
+  nothingToDelete: "हटाने को कुछ नहीं है।",
+  restored: "वापस आ गया।",
+  nothingToRestore: "वापस लाने को कुछ नहीं है।",
+
+  // Yes/no questions
+  didYouSay: (phrase: string) => `क्या आपने कहा: ${phrase}? हाँ या नहीं।`,
+  wasItCommand: "क्या यह आदेश था? हाँ या नहीं।",
+  unsureHeard: (text: string) => `पक्का नहीं सुना। आपने कहा: ${text}। सही है?`,
+  isItRight: "सही है? हाँ या नहीं।",
+  rejectedSegment: "हटा दिया, दोबारा बोलिए।",
+  nothingDone: "ठीक है, कुछ नहीं किया।",
+  nothingAsked: "अभी कोई सवाल नहीं पूछा गया।",
+
+  // Doubtful words
+  noWordsToCheck: "जाँचने को कोई शब्द नहीं है।",
+  glossaryMeant: (suggestion: string) => `क्या आपका मतलब ${suggestion} है?`,
+  wordUnsure: (spoken: string) => `यह शब्द पक्का नहीं: ${spoken}। सही है?`,
+  resayWord: "स्पेस दबाकर शब्द दोबारा बोलिए, या स्पेलिंग बोलिए।",
+  sayAgainOrSpell: "दोबारा बोलिए, या स्पेलिंग बोलिए।",
+  replaced: (word: string) => `बदल दिया: ${word}।`,
+  markedUnresolved: "निशान लगा दिया।",
+
+  // Submitting
+  submitSummary: (answered: number, blank: number[]) =>
+    `${answered} प्रश्नों के उत्तर${blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : ""}। जमा करने के लिए बोलिए: हाँ जमा करो।`,
+  confirmSubmitAgain: "जमा करने के लिए बोलिए: हाँ जमा करो। नहीं तो बोलिए: नहीं।",
+  examContinues: "परीक्षा जारी है।",
+  submitted: "जमा हो गया। आपके उत्तर शिक्षक के पास हैं।",
+  timeUpSubmitted: "समय समाप्त। आपके उत्तर जमा हो गए।",
+} as const;

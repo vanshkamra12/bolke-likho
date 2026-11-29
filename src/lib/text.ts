@@ -13,14 +13,15 @@ export function asciiDigits(s: string): string {
  * Removes punctuation, nukta, merges sounds that regional accents swap.
  */
 export function normalizeForMatch(input: string): string {
-  let s = asciiDigits(input.toLowerCase());
+  // NFD splits precomposed nukta letters (U+0958–095F, which some keyboards
+  // type) into letter + nukta, so the nukta rule below catches both forms.
+  let s = asciiDigits(input.normalize("NFD").toLowerCase());
   s = s.replace(/[।॥,.!?;:"'`()\-–—]/g, " ");
   s = s.replace(/़/g, ""); // nukta: ज़ -> ज, ड़ -> ड
   s = s.replace(/ँ/g, "ं"); // chandrabindu -> anusvara (हाँ == हां)
   s = s.replace(/ण/g, "न").replace(/[शष]/g, "स").replace(/व/g, "ब");
   s = s.replace(/ऋ/g, "रि");
-  s = s.replace(/\s+/g, " ").trim();
-  return s;
+  return s.replace(/\s+/g, " ").trim();
 }
 
 /** Levenshtein distance between two strings (by code unit). */
@@ -28,7 +29,7 @@ export function editDistance(a: string, b: string): number {
   if (a === b) return 0;
   if (!a.length) return b.length;
   if (!b.length) return a.length;
-  let prev = new Array(b.length + 1).fill(0).map((_, i) => i);
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];
     for (let j = 1; j <= b.length; j++) {
@@ -93,25 +94,28 @@ export function digitsToHindiWords(word: string): string {
   return asciiDigits(word).replace(/\d/g, (d) => ` ${DIGIT_NAMES[Number(d)]} `).replace(/\s+/g, " ").trim();
 }
 
-/**
- * Convert spoken punctuation words in dictation into marks.
- * This is the ONLY change ever made to answer text.
- */
 const N = (s: string) => normalizeForMatch(s);
-const FULL_STOP_A = new Set([N("पूर्ण"), N("पूर्न"), N("पुर्ण")]);
+const FULL_STOP = new Set([N("पूर्ण"), N("पूर्न"), N("पुर्ण")]);
 const VIRAM = N("विराम");
 const COMMA = new Set([N("कॉमा"), N("कोमा"), "comma", N("अल्पविराम")]);
 const NEW_WORDS = new Set([N("नया"), "new"]);
 const PARA_WORDS = new Set([N("पैरा"), "para", "paragraph", N("पैराग्राफ")]);
-const QMARK = N("प्रश्नवाचक");
+const QUESTION = N("प्रश्नवाचक");
+const MARK_WORDS = new Set([N("चिह्न"), N("चिन्ह")]); // both spellings are common
 
+/**
+ * Convert spoken punctuation words in dictation into marks.
+ * This is the ONLY change ever made to answer text, so every mark needs a
+ * two-word phrase where a single word could be part of an answer
+ * ("प्रश्नवाचक सर्वनाम" is a grammar term, "प्रश्नवाचक चिह्न" is "?").
+ */
 export function applySpokenPunctuation(text: string): string[] {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < words.length; i++) {
     const w = N(words[i]);
     const next = words[i + 1] ? N(words[i + 1]) : "";
-    if ((FULL_STOP_A.has(w) && next === VIRAM) || (w === "full" && next === "stop")) {
+    if ((FULL_STOP.has(w) && next === VIRAM) || (w === "full" && next === "stop")) {
       attachMark(out, "।");
       i++;
     } else if (COMMA.has(w)) {
@@ -119,9 +123,9 @@ export function applySpokenPunctuation(text: string): string[] {
     } else if (NEW_WORDS.has(w) && PARA_WORDS.has(next)) {
       out.push("\n");
       i++;
-    } else if (w === QMARK || (w === "question" && next === "mark")) {
+    } else if ((w === QUESTION && MARK_WORDS.has(next)) || (w === "question" && next === "mark")) {
       attachMark(out, "?");
-      if (w === "question") i++;
+      i++;
     } else {
       out.push(words[i]);
     }
@@ -129,6 +133,7 @@ export function applySpokenPunctuation(text: string): string[] {
   return out;
 }
 
+/** Glue a mark to the previous word ("हैं" + "।" -> "हैं।"), never onto a paragraph break. */
 function attachMark(out: string[], mark: string) {
   if (out.length && out[out.length - 1] !== "\n") out[out.length - 1] += mark;
   else out.push(mark);
@@ -147,10 +152,6 @@ export function bareWord(w: string): string {
 export const hasLatin = (w: string) => /[a-zA-Z]/.test(w);
 export const hasDigit = (w: string) => /[0-9०-९]/.test(w);
 
-/**
- * Turn spelled letters into a word.
- * "c h l o r o" -> "chloro"; "सी एच एल" -> "chl". Returns null if not a spelling.
- */
 const LETTER_NAMES: Record<string, string> = {
   ए: "a", बी: "b", सी: "c", डी: "d", ई: "e", एफ: "f", जी: "g", एच: "h", आई: "i",
   जे: "j", के: "k", एल: "l", एम: "m", एन: "n", ओ: "o", पी: "p", क्यू: "q",
@@ -163,17 +164,20 @@ const NORMALISED_LETTERS: Record<string, string> = Object.fromEntries(
     .map(([k, v]) => [normalizeForMatch(k), v]),
 );
 
+/**
+ * Turn spelled letters into a word, for re-saying a doubtful word letter by letter.
+ * "c h l o r o" -> "chloro"; "सी एच एल" -> "chl". Returns null if not a spelling.
+ */
 export function lettersToWord(text: string): string | null {
   const tokens = text.trim().split(/\s+/).filter(Boolean);
   if (tokens.length < 2) return null;
   let out = "";
   for (const t of tokens) {
-    if (/^[a-zA-Z]$/.test(t)) out += t.toLowerCase();
-    else {
-      const l = LETTER_NAMES[t] ?? NORMALISED_LETTERS[normalizeForMatch(t)];
-      if (!l) return null;
-      out += l;
-    }
+    const letter = /^[a-zA-Z]$/.test(t)
+      ? t.toLowerCase()
+      : (LETTER_NAMES[t] ?? NORMALISED_LETTERS[normalizeForMatch(t)]);
+    if (!letter) return null;
+    out += letter;
   }
   return out;
 }

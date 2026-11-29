@@ -78,6 +78,17 @@ describe("text helpers", () => {
     expect(wordsToText(words)).toBe("पौधे भोजन बनाते हैं। इसमें क्लोरोफिल, पानी लगता है\nदूसरा कारण");
   });
 
+  it("needs two words for a question mark, so grammar terms stay as said", () => {
+    expect(wordsToText(applySpokenPunctuation("यह क्या है प्रश्नवाचक चिह्न"))).toBe("यह क्या है?");
+    expect(wordsToText(applySpokenPunctuation("क्या है प्रश्नवाचक चिन्ह"))).toBe("क्या है?");
+    expect(applySpokenPunctuation("कौन प्रश्नवाचक सर्वनाम है")).toEqual(["कौन", "प्रश्नवाचक", "सर्वनाम", "है"]);
+  });
+
+  it("matches precomposed and decomposed nukta letters alike", () => {
+    expect(normalizeForMatch("\u095B")).toBe(normalizeForMatch("ज")); // ज़ as one code point
+    expect(normalizeForMatch("\u095Eोटो")).toBe(normalizeForMatch("फ\u093Cोटो"));
+  });
+
   it("reads numbers digit by digit", () => {
     expect(digitsToHindiWords("1857")).toBe("एक आठ पाँच सात");
   });
@@ -113,6 +124,16 @@ describe("doubtful words", () => {
     const flags = findFlags(words, questions, glossary);
     expect(flags[0]?.suggestion).toBe("क्लोरोफिल");
     expect(words[2]).toBe("क्लोरोफ़ील"); // unchanged until the student says हाँ
+  });
+
+  it("trusts paper words written inside brackets or before a colon", () => {
+    const paper = parseQuestions("1. (WTO) क्या है?\n2. वर्ष 1947: स्वतंत्रता");
+    expect(findFlags("WTO 1947 में".split(" "), paper, [])).toHaveLength(0);
+  });
+
+  it("trusts each word of a multi-word glossary term", () => {
+    const terms = parseGlossary("carbon dioxide=कार्बन डाइऑक्साइड");
+    expect(findFlags("carbon dioxide गैस".split(" "), questions, terms)).toHaveLength(0);
   });
 
   it("caps flags at 3 per segment", () => {

@@ -1,7 +1,8 @@
 // Spoken output (Hindi text-to-speech) and earcons (beeps).
 
 let hindiVoice: SpeechSynthesisVoice | null = null;
-let lastSpoken = "";
+let lastSpoken = ""; // replayed by "दोहराओ"
+/** Bumped by stopSpeaking(); a reply still being spoken checks it to drop its remaining parts. */
 let speakToken = 0;
 
 export function ttsSupported(): boolean {
@@ -38,8 +39,12 @@ export function hasHindiVoice() {
 
 // Replies go into a queue that plays in order. Any key press clears it, so the
 // student can always interrupt, and the app never talks while it is listening.
-interface Item { text: string; rate: number; done: () => void }
-const queue: Item[] = [];
+interface QueuedReply {
+  text: string;
+  rate: number;
+  done: () => void;
+}
+const queue: QueuedReply[] = [];
 let playing = false;
 
 // Chrome can garbage-collect an utterance that nothing references while it is
@@ -118,9 +123,7 @@ async function pump() {
   while (queue.length) {
     const item = queue.shift()!;
     const token = speakToken;
-    // Chrome cuts off long utterances, so speak in short parts.
-    const parts = splitForSpeech(item.text);
-    for (const part of parts) {
+    for (const part of splitForSpeech(item.text)) {
       // Chrome sometimes silently drops a speak() issued right after cancel()
       // (e.g. "परीक्षा जमा हो चुकी है" straight after a key press). A short gap avoids it.
       const sinceCancel = performance.now() - lastCancel;
@@ -134,12 +137,11 @@ async function pump() {
 }
 
 /**
- * Queue Hindi text to be spoken. Returns immediately-usable promise that
- * resolves when this text has finished (or was interrupted).
+ * Queue Hindi text to be spoken. The promise resolves when this text has been
+ * spoken or interrupted; callers that must stay interruptible do not await it.
  */
-export function speak(text: string, opts: { rate?: number; remember?: boolean } = {}): Promise<void> {
-  if (opts.remember !== false) lastSpoken = text;
-  onSpeak?.(text);
+export function speak(text: string, opts: { rate?: number } = {}): Promise<void> {
+  lastSpoken = text;
   if (!ttsSupported() || !text.trim()) return Promise.resolve();
   return new Promise<void>((done) => {
     queue.push({ text, rate: opts.rate ?? 0.9, done });
@@ -153,12 +155,6 @@ export function repeatLast(): Promise<void> {
 
 export function isSpeaking(): boolean {
   return playing || queue.length > 0 || (ttsSupported() && speechSynthesis.speaking);
-}
-
-/** Hook so the screen can show what was just spoken (for low-vision users). */
-export let onSpeak: ((text: string) => void) | undefined;
-export function setOnSpeak(fn: (text: string) => void) {
-  onSpeak = fn;
 }
 
 // ---- Earcons -------------------------------------------------------------------
@@ -197,4 +193,4 @@ function tone(freq: number, ms: number, volume = 0.15) {
 
 export const beepListen = () => tone(880, 120); // high: microphone is live
 export const tickStop = () => tone(440, 80, 0.1); // low: stopped listening
-export const beepError = () => tone(220, 250, 0.15);
+export const beepError = () => tone(220, 250, 0.15); // long and low: not understood

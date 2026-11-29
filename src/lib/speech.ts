@@ -255,9 +255,8 @@ export class SarvamEngine implements Engine {
   readonly name = "Sarvam saaras (server)";
   constructor(private keyterms: string[]) {}
 
-  async start(): Promise<void> {
-    // Recording is handled by the shared Recorder; nothing to start here.
-  }
+  /** The shared Recorder captures the audio; this engine only sends it on stop. */
+  async start(): Promise<void> {}
 
   async stop(audio: Blob | null): Promise<Heard> {
     if (!audio || audio.size < 2000) return { text: "", confidence: 0, error: "no-speech" };
@@ -321,9 +320,9 @@ export class Recorder {
   /** Release the microphone so the browser's "mic in use" indicator goes away. */
   close() {
     try {
-      this.mr?.state === "recording" && this.mr.stop();
+      if (this.mr?.state === "recording") this.mr.stop();
     } catch {
-      /* ignore */
+      /* already stopped */
     }
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
@@ -363,7 +362,9 @@ export class Recorder {
         (t) => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(t),
       );
       this.mr = type ? new MediaRecorder(this.stream, { mimeType: type }) : new MediaRecorder(this.stream);
-      this.mr.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+      this.mr.ondataavailable = (e) => {
+        if (e.data.size) this.chunks.push(e.data);
+      };
       this.mr.start();
     } catch {
       this.mr = null;
