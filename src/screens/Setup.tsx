@@ -33,6 +33,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [engine, setEngine] = useState<EngineKind>("webspeech");
   const [checks, setChecks] = useState<Checks | null>(null);
   const [micMsg, setMicMsg] = useState("");
+  const [micLevel, setMicLevel] = useState<string | undefined>(); // tooltip only
   const [baseline, setBaseline] = useState<number | undefined>();
   const [speechMsg, setSpeechMsg] = useState("");
   const [speechBusy, setSpeechBusy] = useState(false);
@@ -75,9 +76,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     rec.close(); // release the mic; the exam opens its own
     setBaseline(level);
     const loud = level > 0.05;
-    setMicMsg(
-      `Microphone works. Room noise level ${level.toFixed(3)} ${loud ? "— LOUD: move to a quieter spot or bring the mic closer." : "— OK."}`,
-    );
+    setMicLevel(`Average room level ${level.toFixed(3)} (noisy above 0.050)`);
+    setMicMsg(loud ? "Room is noisy: bring the mic closer or move somewhere quieter." : "Room is quiet.");
     await speak(loud ? "माइक ठीक है, पर शोर ज़्यादा है।" : "माइक ठीक है।");
   };
 
@@ -216,7 +216,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 <button type="button" className="secondary" onClick={micTest}>
                   Mic test (3 s)
                 </button>
-                <span className={`test-out ${micMsg ? "" : "idle"}`} role="status">
+                <span className={`test-out ${micMsg ? "" : "idle"}`} role="status" title={micLevel}>
                   {micMsg || "Measures room noise. Keep the room quiet."}
                 </span>
               </div>
