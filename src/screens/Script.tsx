@@ -5,11 +5,13 @@ import type { ExamState, Segment } from "../types";
 import { loadAudio } from "../lib/storage";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
+/** Minutes taken, with "under 1 min" rather than "0 min" for a very short test. */
+const fmtTaken = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms / 60_000)} min`);
 
 export default function Script({ state, onNewTest }: { state: ExamState; onNewTest: () => void }) {
   const { config } = state;
   const live = state.segments.filter((s) => !s.deleted);
-  const taken = state.startedAt && state.submittedAt ? Math.round((state.submittedAt - state.startedAt) / 60000) : null;
+  const taken = state.startedAt && state.submittedAt ? fmtTaken(state.submittedAt - state.startedAt) : null;
   const openFlags = live.reduce((n, s) => n + s.flags.filter((f) => f.status === "open" || f.status === "unresolved").length, 0);
 
   return (
@@ -60,7 +62,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             </tr>
             <tr>
               <th scope="row">Time taken</th>
-              <td>{taken !== null ? `${taken} min of ${config.minutes}` : "—"}</td>
+              <td>{taken ? `${taken} of ${config.minutes} min` : "—"}</td>
               <th scope="row">Written by</th>
               <td>Student by voice (BolKe Likho, verbatim)</td>
             </tr>
@@ -129,7 +131,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
           </div>
           <div>
             <dt>Time taken</dt>
-            <dd>{taken !== null ? `${taken} min` : "—"}</dd>
+            <dd>{taken ?? "—"}</dd>
           </div>
         </dl>
 
