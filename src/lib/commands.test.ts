@@ -110,6 +110,14 @@ describe("doubtful words", () => {
     expect(questions[1].text).toBe("1857 के विद्रोह के दो कारण लिखिए।");
   });
 
+  it("drops paper lines that are empty once the number is removed", () => {
+    const paper = parseQuestions("1. पहला प्रश्न\n2.\n  ३)  \n4\n5: 1947 में क्या हुआ?");
+    expect(paper).toEqual([
+      { n: 1, text: "पहला प्रश्न" },
+      { n: 2, text: "1947 में क्या हुआ?" },
+    ]);
+  });
+
   it("trusts words from the paper and glossary", () => {
     expect(findFlags("1857 में विद्रोह हुआ GDP बढ़ा क्लोरोफिल हरा है".split(" "), questions, glossary)).toHaveLength(0);
   });

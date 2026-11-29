@@ -76,11 +76,14 @@ export function parseGlossary(text: string): GlossaryTerm[] {
     .map(([english, hindi]) => ({ english: english.trim(), hindi: hindi.trim() }));
 }
 
-/** Parse the question paper: one question per line, optional leading number. */
+/**
+ * Parse the question paper: one question per line, optional leading number.
+ * A line that is only a number ("4.") is dropped, so it never becomes an empty question.
+ */
 export function parseQuestions(text: string): Question[] {
   return text
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => l.trim().replace(/^(\d+|[०-९]+)\s*([.)\-:]\s*|$)/, "").trim())
     .filter(Boolean)
-    .map((l, i) => ({ n: i + 1, text: l.replace(/^(\d+|[०-९]+)\s*[.)\-:]\s*/, "").trim() }));
+    .map((text, i) => ({ n: i + 1, text }));
 }
