@@ -33,6 +33,8 @@ interface Props {
 export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenScript, onAbandon }: Props) {
   const ctrlRef = useRef<ExamController | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const spokenRef = useRef<HTMLDivElement>(null);
+  const doneRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
@@ -54,7 +56,21 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     if (snap?.state.status === "submitted") onSubmitted(snap.state);
   }, [snap?.state.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- keyboard: hold Space = dictate, hold Ctrl = command --------------------------
+  // Keep the newest answer line and the app's last reply on screen as the answer
+  // grows; once submitted, bring the Submitted panel into view. The reply bar sits
+  // just below the answer, so scrolling it into view shows the newest line too.
+  const lastSeg = snap?.state.segments.filter((s) => s.q === snap.state.current && !s.deleted).at(-1);
+  const scrollKey = snap
+    ? [snap.state.status, snap.state.current, lastSeg?.id, lastSeg?.words.join(" "), snap.lastSpoken, snap.interim].join("|")
+    : "";
+  useEffect(() => {
+    const target = doneRef.current ?? spokenRef.current;
+    if (!target) return;
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [scrollKey]);
+
+  // Keyboard: hold Space = dictate, hold Ctrl = command.
   useEffect(() => {
     let held: HoldKind | null = null;
     let since = 0;
@@ -237,7 +253,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         </div>
       )}
 
-      <div className="spoken" lang="hi">
+      <div className="spoken" lang="hi" ref={spokenRef}>
         <svg className="spoken-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
           <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
           <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -246,7 +262,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       </div>
 
       {state.status === "submitted" && (
-        <div className="done">
+        <div className="done" ref={doneRef}>
           <p lang="hi">
             जमा हो गया <span lang="en">· Submitted</span>
           </p>

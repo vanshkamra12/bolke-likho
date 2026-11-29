@@ -148,6 +148,14 @@ def main():
             time.sleep(ms / 1000)
             page.keyboard.up(key)
 
+        def in_view(selector):
+            time.sleep(0.8)  # let the smooth scroll finish
+            return page.evaluate(
+                "s => { const r = document.querySelector(s).getBoundingClientRect();"
+                " return r.top >= 0 && r.bottom <= window.innerHeight; }",
+                selector,
+            )
+
         def command(text, expect):
             page.evaluate("window.__spoken = []")
             hold("Control", text)
@@ -268,6 +276,14 @@ def main():
         command("इसे हटाओ", "हटा दिया: दूसरा हिस्सा")
         command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
 
+        # A long answer must not push the newest line and the reply bar off screen.
+        for i in range(4):
+            dictate(f"लंबे उत्तर की पंक्ति संख्या {'एक दो तीन चार'.split()[i]} जो स्क्रीन को भरती है", "प्रश्न 1 में लिख लिया")
+        check("newest line visible after a long answer", in_view(".answer .seg:last-child"))
+        check("reply bar visible after a long answer", in_view(".spoken"))
+        for _ in range(4):
+            command("इसे हटाओ", "हटा दिया: लंबे उत्तर")
+
         check("command legend visible for the teacher", "शब्द जाँचो" in page.inner_text(".legend"))
         command("कितना समय बचा है", "सेकंड बचे हैं")
         command("आखिरी लाइन सुनाओ", "यह 1857 में होता है")
@@ -309,6 +325,7 @@ def main():
         command("बाद में", "जमा करने के लिए बोलिए")  # unclear reply: asked again
         command("हाँ जमा करो", "जमा हो गया")
         dictate("और कुछ", "परीक्षा जमा हो चुकी है")
+        check("Submitted panel scrolled into view", in_view(".done"))
         page.screenshot(path=f"{ART}/4-submitted.png")
 
         print("Answer script")

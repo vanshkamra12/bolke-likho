@@ -219,6 +219,7 @@ textarea:lang(hi) { font-size: 17px; }
 .interim { font-size: 32px; line-height: 1.5; color: #d8d8d8; font-style: italic; border-left: 4px solid var(--dictate); padding-left: 18px; }
 
 .spoken { display: flex; align-items: flex-start; gap: 14px; font-size: 24px; line-height: 1.5; color: #d4d4d4; border-top: 1px solid #333; padding-top: 16px; }
+.spoken, .done { scroll-margin: 24px; }
 .spoken-icon { flex: none; color: #8a8a8a; margin-top: 4px; }
 
 .done { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; border: 2px solid #3a3a3a; border-radius: 16px; }
