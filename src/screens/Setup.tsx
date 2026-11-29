@@ -143,7 +143,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
               बोलके लिखो
             </span>
           </h1>
-          <p>A voice-first exam scribe for blind and low-vision Hindi-medium students. The student writes the test by speaking; the app writes exactly what she says.</p>
+          <p>Set up the paper, test the microphone, then hand the laptop to the student.</p>
         </div>
       </header>
 
