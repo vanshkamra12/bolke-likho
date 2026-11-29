@@ -358,6 +358,10 @@ def main():
         check("blank question marked", "उत्तर नहीं दिया" in script)
         audio_count = page.locator(".teacher audio").count()
         check("teacher has audio for each segment", audio_count >= 4, f"{audio_count} players")
+        tags = page.locator(".segs .tag").all_inner_texts()
+        qs = [int(re.match(r"Q(\d+)", t).group(1)) for t in tags]
+        check("teacher audio list in question order, numbered by line",
+              qs == sorted(qs) and tags[:2] == ["Q1 · line 1", "Q1 · line 2"], tags)
         log = page.inner_text(".log")
         check("log records edits", "confirmed glossary spelling" in log and "student re-said it" in log)
         page.screenshot(path=f"{ART}/5-script.png", full_page=True)

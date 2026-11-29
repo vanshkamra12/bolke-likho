@@ -138,9 +138,11 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
         <h3>Audio of every segment</h3>
         {live.length === 0 && <p className="hint">No segments.</p>}
         <ol className="segs">
-          {live.map((s) => (
+          {audioList(live).map(({ seg: s, line }) => (
             <li key={s.id}>
-              <span className="tag">Q{s.q}</span>
+              <span className="tag">
+                Q{s.q} · line {line}
+              </span>
               <span className="seg-text" lang="hi">
                 {scriptText(s)}
               </span>
@@ -175,6 +177,16 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
       </section>
     </main>
   );
+}
+
+/** Segments in paper order (by question, then as dictated), numbered within each question. */
+function audioList(live: Segment[]): { seg: Segment; line: number }[] {
+  const sorted = [...live].sort((a, b) => a.q - b.q || a.createdAt - b.createdAt);
+  return sorted.map((seg, i) => {
+    let line = 1;
+    for (let j = i - 1; j >= 0 && sorted[j].q === seg.q; j--) line++;
+    return { seg, line };
+  });
 }
 
 function scriptText(seg: Segment): string {

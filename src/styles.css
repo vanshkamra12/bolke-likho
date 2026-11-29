@@ -310,9 +310,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .stats dd { margin: 0; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stats dd.warn { color: var(--bad); }
 .segs { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.segs li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.segs li { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .seg-text { font-size: 16px; line-height: 1.5; }
-.tag { justify-self: start; background: var(--accent-soft); color: var(--accent); font-weight: 700; border-radius: 4px; padding: 2px 7px; font-size: 12.5px; }
+.tag { justify-self: start; white-space: nowrap; background: var(--accent-soft); color: var(--accent); font-weight: 700; border-radius: 4px; padding: 2px 7px; font-size: 12.5px; }
 .teacher audio { display: block; height: 36px; width: 280px; }
 .no-audio { margin: 0; font-size: 13px; }
 .log-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
@@ -333,7 +333,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   .paper { padding: 28px 20px; }
   .ans { padding-left: 4px; }
   .stats { grid-template-columns: 1fr 1fr; }
-  .segs li { grid-template-columns: 44px 1fr; }
+  .segs li { grid-template-columns: 104px 1fr; }
   .segs li audio, .segs li .no-audio { grid-column: 2; width: 100%; }
 }
 
