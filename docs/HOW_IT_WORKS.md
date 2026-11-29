@@ -1,15 +1,15 @@
 # How BolKe Likho works
 
-Notes for Rajbeer and Vansh, so either of us can walk a judge through the code and answer questions about it. File paths are relative to the repo root.
+How the code is organised, how one key press becomes a saved answer, and why it is built this way. File paths are relative to the repo root.
 
 ## From key press to saved answer
 
 1. **Key down.** `src/screens/Exam.tsx` listens for keys on the whole window. Space means dictate, Ctrl means command. It ignores key auto-repeat and swallows Space and Ctrl so the page doesn't scroll and a screen reader doesn't grab them. It then calls `ExamController.startHold()`.
 2. **Mic opens.** The controller (`src/lib/exam.ts`) stops any speech that is playing, starts the recorder (`Recorder` in `speech.ts`) and starts the speech engine. The high beep plays only once Chrome reports that audio capture has started, because words spoken before that point can be lost.
-3. **Key up.** If the hold lasted under 0.4 seconds, or another key was pressed during it, it is thrown away. Otherwise the controller stops the recorder (keeping the audio clip) and asks the engine for the text. The engine waits at most 2 seconds for its final result.
+3. **Key up.** If the hold lasted under 0.4 seconds, or another key was pressed during it, it is thrown away. If that other key was the second exam key, she hears "एक बार में एक ही बटन दबाइए" (press one key at a time). Otherwise the controller stops the recorder (keeping the audio clip) and asks the engine for the text. The engine waits at most 2 seconds for its final result.
 4. **Command or dictation.** A Ctrl hold goes to `onCommand`: the text is matched against the command list in `commands.ts`, and the command runs, or the app asks "did you say …?", or it says it didn't understand. A Space hold goes to `onDictation`.
 5. **Saving a segment.** Spoken punctuation is turned into marks (`applySpokenPunctuation` in `text.ts`). That is the only change made to her words. The words become one `Segment` attached to the current question. The audio goes to IndexedDB and the exam state to localStorage. The app says "प्रश्न 2 में लिख लिया".
-6. **Checks.** If Chrome's confidence is below 0.6, the line is read back for her to accept or redo. Otherwise any doubtful words found by `flags.ts` are asked about one by one.
+6. **Checks.** If Chrome's confidence is below 0.6, the line is read back for her to accept or redo. Then any doubtful words found by `flags.ts` are asked about one by one. Every answer she gives gets a spoken reply ("ठीक है", "बदल दिया: …").
 
 ## What each module does
 
@@ -42,18 +42,18 @@ Notes for Rajbeer and Vansh, so either of us can walk a judge through the code a
 
 **Speech queue and interrupts.** Replies go into a queue and are never awaited, so a key press can always cut them off. Long text is split into short parts, because Chrome's voices stop partway through long utterances without telling us. The app never listens and talks at the same time.
 
-## Questions judges may ask
+## FAQ
 
-**How accurate is it?** We haven't measured it with blind students yet; that is the first thing the pilot measures. What the prototype does is make errors visible: doubtful words are asked about, numbers are read digit by digit, she can hear any line back, and the teacher has audio of every line.
+**How accurate is it?** It has not been measured with blind students yet; that is the first thing a pilot would measure. The app makes errors visible instead: doubtful words are asked about, numbers are read digit by digit, she can hear any line back, and the teacher has audio of every line.
 
-**Does it work offline?** Not yet. Chrome's recogniser needs internet. An offline Hindi model is the next step, and formal exams need it.
+**Does it work offline?** No. Chrome's recogniser needs internet. An offline Hindi model would be added as another `Engine`, and formal exams need one.
 
-**Can a student cheat with it?** The app adds nothing to her words, every edit is logged with a time, and the teacher has her audio. It does not lock down the laptop, so an invigilator is still needed, just as with a human scribe.
+**Can a student cheat with it?** The app adds nothing to her words, every edit is logged with a time, and the teacher has her audio. It does not lock down the laptop, so an invigilator is still needed, as with a human scribe.
 
-**Will it scale?** It is a static web app with a tiny server, and it can run on one school laptop with no cloud. With the Chrome engine there is no per-student cost. Sarvam costs Rs 0.49 per minute of audio.
+**Will it scale?** It is a static web app with a small server and can run on one school laptop with no cloud. With the Chrome engine there is no per-student cost. Sarvam costs Rs 0.49 per minute of audio.
 
-**Does it work with NVDA?** The exam area is set up so Space and Ctrl should reach the app under a screen reader, but we haven't tested with NVDA yet. Say so plainly.
+**Does it work with NVDA?** It has not been tested with NVDA. The exam area uses `role="application"` so that Space and Ctrl should reach the app under a screen reader.
 
 **Other languages?** The language is a setting on the engine and the voice, and commands are a table of phrases. Adding a language means a new command table and testing with speakers of that language.
 
-**Why not Wispr Flow's API?** Answer only what is true on the day, and check Wispr Flow's current developer offering before the finale. Our reasons for the current setup: we needed something a web page can call with no key, that returns the raw words she said, and that we can later replace with an offline model. Any service that returns raw text can be added as another `Engine`.
+**Why not the Wispr Flow API?** Its developer API needs approval and a key, and the app has to start without keys. Any engine that returns text can plug into the `Engine` interface.
