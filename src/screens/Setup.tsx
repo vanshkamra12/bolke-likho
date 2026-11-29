@@ -112,113 +112,242 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   };
 
   const blocked = checks ? !checks.speech && engine === "webspeech" : false;
+  const required = checks ? [checks.browser.supported, checks.speech, checks.secure, checks.hindiVoice] : [];
+  const passed = required.filter(Boolean).length;
+  const startHint = !questions.length
+    ? "Add at least one question to the paper to start."
+    : blocked
+      ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
+      : null;
 
   return (
     <main className="setup">
       <header className="brand">
-        <h1>
-          BolKe Likho <span className="hi">बोलके लिखो</span>
-        </h1>
-        <p>A voice-first exam scribe for blind and low-vision Hindi-medium students. The student writes the test by speaking; the app writes exactly what she says.</p>
+        <Mark />
+        <div>
+          <h1>
+            BolKe Likho{" "}
+            <span className="hi" lang="hi">
+              बोलके लिखो
+            </span>
+          </h1>
+          <p>A voice-first exam scribe for blind and low-vision Hindi-medium students. The student writes the test by speaking; the app writes exactly what she says.</p>
+        </div>
       </header>
 
-      {checks && (
-        <section className="checks" aria-label="System checks">
-          <Check
-            ok={checks.browser.supported}
-            label={`Browser: ${checks.browser.name}`}
-            fix="Hindi speech recognition works reliably only in Google Chrome or Microsoft Edge. Please open this page in one of them."
-          />
-          <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
-          <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
-          <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
-          <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
-        </section>
-      )}
+      <div className="setup-grid">
+        <div className="steps">
+          <section className="card step" aria-labelledby="step1">
+            <StepHead n={1} id="step1" title="Student and test" sub="Printed on the answer script header." />
+            <div className="grid">
+              <label>
+                Student name
+                <input value={studentName} onChange={(e) => setStudentName(e.target.value)} />
+              </label>
+              <label>
+                Roll number
+                <input value={rollNo} onChange={(e) => setRollNo(e.target.value)} />
+              </label>
+              <label>
+                Test title
+                <input value={testTitle} onChange={(e) => setTestTitle(e.target.value)} />
+              </label>
+              <label>
+                Time limit (minutes)
+                <input type="number" min={1} max={180} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+              </label>
+            </div>
+          </section>
 
-      <section className="card">
-        <h2>1. Student and test</h2>
-        <div className="grid">
-          <label>
-            Student name
-            <input value={studentName} onChange={(e) => setStudentName(e.target.value)} />
-          </label>
-          <label>
-            Roll number
-            <input value={rollNo} onChange={(e) => setRollNo(e.target.value)} />
-          </label>
-          <label>
-            Test title
-            <input value={testTitle} onChange={(e) => setTestTitle(e.target.value)} />
-          </label>
-          <label>
-            Time limit (minutes)
-            <input type="number" min={1} max={180} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
-          </label>
+          <section className="card step" aria-labelledby="step2">
+            <StepHead n={2} id="step2" title="Question paper" sub="One question per line. A demo paper is preloaded." />
+            <div className="field">
+              <div className="field-head">
+                <label htmlFor="paper">Questions</label>
+                <span className={`count ${questions.length ? "" : "zero"}`} role="status">
+                  {questions.length} {questions.length === 1 ? "question" : "questions"} found
+                </span>
+              </div>
+              <textarea id="paper" rows={5} value={paper} onChange={(e) => setPaper(e.target.value)} lang="hi" />
+            </div>
+            <div className="field">
+              <div className="field-head">
+                <label htmlFor="glossary">
+                  Key terms <span className="optional">optional</span>
+                </label>
+              </div>
+              <p className="hint">
+                One per line as <code>english=हिन्दी</code>. Close-sounding words are offered to the student to confirm, never auto-corrected.
+                Subject vocabulary only, not answer keywords, so suggestions can't hint answers.
+              </p>
+              <textarea id="glossary" rows={3} value={glossary} onChange={(e) => setGlossary(e.target.value)} lang="hi" />
+            </div>
+          </section>
+
+          <section className="card step" aria-labelledby="step3">
+            <StepHead n={3} id="step3" title="Microphone and speech engine" sub="Run both tests in the room where the exam will happen." />
+            <div className="tests">
+              <div className="test">
+                <button type="button" className="secondary" onClick={micTest}>
+                  Mic test (3 s)
+                </button>
+                <span className={`test-out ${micMsg ? "" : "idle"}`} role="status">
+                  {micMsg || "Measures room noise. Keep the room quiet."}
+                </span>
+              </div>
+              {engine === "webspeech" && (
+                <div className="test">
+                  <button type="button" className="secondary" onClick={speechTest} disabled={speechBusy || !checks?.speech}>
+                    Speech test (5 s)
+                  </button>
+                  <span className={`test-out hint speech-msg ${speechMsg ? "" : "idle"}`} role="status" lang="hi">
+                    {speechMsg || <span lang="en">Say one Hindi sentence; the words Chrome heard appear here.</span>}
+                  </span>
+                </div>
+              )}
+            </div>
+            <label className="engine">
+              Speech engine
+              <select value={engine} onChange={(e) => setEngine(e.target.value as EngineKind)}>
+                <option value="webspeech">Chrome built-in Hindi (free, no key)</option>
+                <option value="sarvam" disabled={!checks?.sarvamKey}>
+                  Sarvam saaras {checks?.sarvamKey ? "(key set)" : "(key not set)"}
+                </option>
+              </select>
+            </label>
+          </section>
+
+          <section className="card step start" aria-labelledby="step4">
+            <StepHead n={4} id="step4" title="Hand over to the student" sub="The app greets her by name and explains both keys aloud in Hindi." />
+            <div className="start-row">
+              <button type="button" className="primary" onClick={begin} disabled={!questions.length || blocked}>
+                Start exam
+                <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
+                  <path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              <p className="hint">
+                {startHint ?? (
+                  <>
+                    Then hand the laptop to the student. She holds <kbd>Space</kbd> to dictate and <kbd>Ctrl</kbd> to give commands.
+                  </>
+                )}
+              </p>
+            </div>
+          </section>
         </div>
-      </section>
 
-      <section className="card">
-        <h2>2. Question paper</h2>
-        <p className="hint">One question per line. A demo paper is preloaded.</p>
-        <textarea rows={5} value={paper} onChange={(e) => setPaper(e.target.value)} lang="hi" />
-        <p className="hint">{questions.length} question(s) found.</p>
-        <h3>Key terms (optional)</h3>
-        <p className="hint">
-          One per line as <code>english=हिन्दी</code>. Close-sounding words are offered to the student to confirm, never auto-corrected.
-          Subject vocabulary only, not answer keywords, so suggestions can't hint answers.
-        </p>
-        <textarea rows={3} value={glossary} onChange={(e) => setGlossary(e.target.value)} lang="hi" />
-      </section>
+        <aside className="side">
+          <section className="panel" aria-labelledby="checks-title">
+            <div className="panel-head">
+              <h2 id="checks-title">System check</h2>
+              {checks && (
+                <span className={`summary ${passed === required.length ? "ok" : "bad"}`}>
+                  {passed} of {required.length} required
+                </span>
+              )}
+            </div>
+            {checks ? (
+              <div className="checks" aria-label="System checks">
+                <Check
+                  ok={checks.browser.supported}
+                  label={`Browser: ${checks.browser.name}`}
+                  fix="Hindi speech recognition works reliably only in Google Chrome or Microsoft Edge. Please open this page in one of them."
+                />
+                <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
+                <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
+                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
+                <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
+              </div>
+            ) : (
+              <p className="hint">Checking this browser…</p>
+            )}
+          </section>
 
-      <section className="card">
-        <h2>3. Microphone and speech engine</h2>
-        <div className="row">
-          <button type="button" className="secondary" onClick={micTest}>
-            Mic test (3 s)
-          </button>
-          <span className="hint" role="status">
-            {micMsg}
-          </span>
-        </div>
-        {engine === "webspeech" && (
-          <div className="row">
-            <button type="button" className="secondary" onClick={speechTest} disabled={speechBusy || !checks?.speech}>
-              Speech test (5 s)
-            </button>
-            <span className="hint speech-msg" role="status" lang="hi">
-              {speechMsg}
-            </span>
-          </div>
-        )}
-        <label>
-          Speech engine
-          <select value={engine} onChange={(e) => setEngine(e.target.value as EngineKind)}>
-            <option value="webspeech">Chrome built-in Hindi (free, no key)</option>
-            <option value="sarvam" disabled={!checks?.sarvamKey}>
-              Sarvam saaras {checks?.sarvamKey ? "(key set)" : "(key not set)"}
-            </option>
-          </select>
-        </label>
-      </section>
-
-      <section className="start">
-        <button type="button" className="primary" onClick={begin} disabled={!questions.length || blocked}>
-          Start exam →
-        </button>
-        <p className="hint">
-          Then hand the laptop to the student. She holds <kbd>Space</kbd> to dictate and <kbd>Ctrl</kbd> to give commands.
-        </p>
-      </section>
+          <section className="panel keys" aria-labelledby="keys-title">
+            <h2 id="keys-title">How the student answers</h2>
+            <dl>
+              <div>
+                <dt>
+                  <kbd>Space</kbd>
+                </dt>
+                <dd>Hold and speak to write the answer.</dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>Ctrl</kbd>
+                </dt>
+                <dd>
+                  Hold and speak a command, e.g. <span lang="hi">“अगला प्रश्न”</span>.
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  <kbd>Esc</kbd>
+                </dt>
+                <dd>Stop the voice that is reading aloud.</dd>
+              </div>
+            </dl>
+            <p className="hint">She hears a short confirmation after each answer and can ask for it to be read back. A doubtful word changes only if she confirms it.</p>
+          </section>
+        </aside>
+      </div>
     </main>
   );
 }
 
-function Check({ ok, label, fix, optional }: { ok: boolean; label: string; fix: string; optional?: boolean }) {
+function StepHead({ n, id, title, sub }: { n: number; id: string; title: string; sub: string }) {
   return (
-    <div className={`check ${ok ? "ok" : optional ? "opt" : "bad"}`}>
-      <strong>{ok ? "✓" : optional ? "–" : "✗"}</strong> {label}
-      {!ok && <span className="fix"> — {fix}</span>}
+    <div className="step-head">
+      <span className="step-num" aria-hidden="true">
+        {n}
+      </span>
+      <div>
+        <h2 id={id}>
+          <span className="sr-only">Step {n}: </span>
+          {title}
+        </h2>
+        <p>{sub}</p>
+      </div>
+    </div>
+  );
+}
+
+function Mark() {
+  return (
+    <svg className="mark" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="14" fill="#111" />
+      <rect x="24" y="12" width="16" height="26" rx="8" fill="#ffd400" />
+      <path d="M18 30a14 14 0 0 0 28 0" stroke="#ffd400" strokeWidth="4" fill="none" strokeLinecap="round" />
+      <path d="M32 44v8M24 52h16" stroke="#ffd400" strokeWidth="4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Check({ ok, label, fix, optional }: { ok: boolean; label: string; fix: string; optional?: boolean }) {
+  const state = ok ? "ok" : optional ? "opt" : "bad";
+  return (
+    <div className={`check ${state}`}>
+      <span className="check-icon" aria-hidden="true">
+        {ok ? (
+          <svg viewBox="0 0 16 16" width="16" height="16">
+            <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        ) : optional ? (
+          <svg viewBox="0 0 16 16" width="16" height="16">
+            <path d="M4 8h8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 16 16" width="16" height="16">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+        )}
+      </span>
+      <div className="check-body">
+        <strong>{label}</strong>
+        <span className="sr-only">{ok ? " (passed)" : optional ? " (not set)" : " (needs attention)"}</span>
+        {!ok && <span className="fix">{fix}</span>}
+      </div>
     </div>
   );
 }

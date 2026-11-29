@@ -15,51 +15,69 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
   return (
     <main className="script">
       <div className="no-print toolbar">
-        <button type="button" className="primary" onClick={() => window.print()}>
-          Save as PDF / Print
-        </button>
-        <button type="button" className="secondary" onClick={onNewTest}>
-          New test
-        </button>
+        <div className="toolbar-title">
+          <span className="toolbar-kicker">BolKe Likho · submitted</span>
+          <span className="toolbar-name">
+            <span lang="hi">{config.studentName}</span> · {config.testTitle}
+          </span>
+        </div>
+        <div className="toolbar-actions">
+          <button type="button" className="secondary" onClick={onNewTest}>
+            New test
+          </button>
+          <button type="button" className="primary" onClick={() => window.print()}>
+            Save as PDF / Print
+          </button>
+        </div>
       </div>
 
       <article className="paper" lang="hi">
-        <header>
-          <h1>उत्तर पुस्तिका · Answer script</h1>
-          <table className="meta">
-            <tbody>
-              <tr>
-                <th>Student</th>
-                <td>{config.studentName}</td>
-                <th>Roll no.</th>
-                <td>{config.rollNo || "—"}</td>
-              </tr>
-              <tr>
-                <th>Test</th>
-                <td>{config.testTitle}</td>
-                <th>Date</th>
-                <td>{fmtTime(state.startedAt)}</td>
-              </tr>
-              <tr>
-                <th>Time taken</th>
-                <td>{taken !== null ? `${taken} min of ${config.minutes}` : "—"}</td>
-                <th>Written by</th>
-                <td>Student by voice (BolKe Likho, verbatim)</td>
-              </tr>
-            </tbody>
-          </table>
-          <p className="note">
-            Text is exactly as recognised from the student's voice; no words were added or rephrased by software. Words marked [?] were not confirmed by the
-            student — check them against the audio. Unconfirmed words: {openFlags}.
+        <header className="paper-head">
+          <p className="paper-kicker" lang="en">
+            Written by voice · BolKe Likho
+          </p>
+          <h1>
+            उत्तर पुस्तिका <span lang="en">Answer script</span>
+          </h1>
+          <p className="paper-test" lang="en">
+            {config.testTitle}
           </p>
         </header>
+
+        <table className="meta" lang="en">
+          <tbody>
+            <tr>
+              <th scope="row">Student</th>
+              <td lang="hi">{config.studentName}</td>
+              <th scope="row">Roll no.</th>
+              <td>{config.rollNo || "—"}</td>
+            </tr>
+            <tr>
+              <th scope="row">Test</th>
+              <td>{config.testTitle}</td>
+              <th scope="row">Date</th>
+              <td>{fmtTime(state.startedAt)}</td>
+            </tr>
+            <tr>
+              <th scope="row">Time taken</th>
+              <td>{taken !== null ? `${taken} min of ${config.minutes}` : "—"}</td>
+              <th scope="row">Written by</th>
+              <td>Student by voice (BolKe Likho, verbatim)</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p className="note" lang="en">
+          Text is exactly as recognised from the student's voice; no words were added or rephrased by software. Words marked [?] were not confirmed by the
+          student — check them against the audio. Unconfirmed words: {openFlags}.
+        </p>
 
         {config.questions.map((q) => {
           const segs = live.filter((s) => s.q === q.n);
           return (
             <section key={q.n} className="qa">
               <h2>
-                प्रश्न {q.n}. {q.text}
+                <span className="qa-num">प्रश्न {q.n}.</span> <span className="qa-text">{q.text}</span>
               </h2>
               {segs.length ? (
                 <div className="ans">
@@ -73,32 +91,85 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             </section>
           );
         })}
+
+        <footer className="paper-foot" lang="en">
+          <div className="sign">
+            <span className="sign-line" />
+            Invigilator's signature
+          </div>
+          <div className="sign">
+            <span className="sign-line" />
+            Date
+          </div>
+          <p className="paper-end" lang="hi">
+            — उत्तर पुस्तिका समाप्त · End of answer script —
+          </p>
+        </footer>
       </article>
 
-      <section className="no-print teacher">
-        <h2>Teacher check: audio of every segment</h2>
-        {live.length === 0 && <p>No segments.</p>}
-        <ol>
+      <section className="no-print teacher" aria-labelledby="teacher-title">
+        <div className="teacher-head">
+          <h2 id="teacher-title">Teacher check</h2>
+          <p className="hint">Not printed. Play any line to compare it with the student's own voice.</p>
+        </div>
+        <dl className="stats">
+          <div>
+            <dt>Answer segments</dt>
+            <dd>{live.length}</dd>
+          </div>
+          <div>
+            <dt>Questions answered</dt>
+            <dd>
+              {new Set(live.map((s) => s.q)).size} / {config.questions.length}
+            </dd>
+          </div>
+          <div>
+            <dt>Unconfirmed words</dt>
+            <dd className={openFlags ? "warn" : ""}>{openFlags}</dd>
+          </div>
+          <div>
+            <dt>Time taken</dt>
+            <dd>{taken !== null ? `${taken} min` : "—"}</dd>
+          </div>
+        </dl>
+
+        <h3>Audio of every segment</h3>
+        {live.length === 0 && <p className="hint">No segments.</p>}
+        <ol className="segs">
           {live.map((s) => (
             <li key={s.id}>
-              <span className="tag">Q{s.q}</span> <span lang="hi">{scriptText(s)}</span>
+              <span className="tag">Q{s.q}</span>
+              <span className="seg-text" lang="hi">
+                {scriptText(s)}
+              </span>
               {s.hasAudio && <AudioClip id={s.id} />}
             </li>
           ))}
         </ol>
 
-        <h2>Log</h2>
-        <table className="log">
-          <tbody>
-            {state.log.map((l, i) => (
-              <tr key={i}>
-                <td>{new Date(l.t).toLocaleTimeString("en-IN")}</td>
-                <td>{l.kind}</td>
-                <td lang="hi">{l.detail}</td>
+        <h3>Log</h3>
+        <div className="log-wrap">
+          <table className="log">
+            <thead>
+              <tr>
+                <th scope="col">Time</th>
+                <th scope="col">Type</th>
+                <th scope="col">Detail</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {state.log.map((l, i) => (
+                <tr key={i} className={`k-${l.kind}`}>
+                  <td className="t">{new Date(l.t).toLocaleTimeString("en-IN")}</td>
+                  <td>
+                    <span className="kind">{l.kind}</span>
+                  </td>
+                  <td lang="hi">{l.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
     </main>
   );
@@ -126,5 +197,5 @@ function AudioClip({ id }: { id: string }) {
       if (u) URL.revokeObjectURL(u);
     };
   }, [id]);
-  return url ? <audio controls src={url} preload="none" /> : <span className="hint"> (audio not available)</span>;
+  return url ? <audio controls src={url} preload="none" /> : <span className="hint no-audio">Audio not available</span>;
 }

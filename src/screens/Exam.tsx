@@ -34,6 +34,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const ctrlRef = useRef<ExamController | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     const c = new ExamController(initial, { resumed, noiseBaseline: baseline });
@@ -134,39 +135,99 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   }, []);
 
   if (!snap) return null;
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
   const ss = String(remainingSec % 60).padStart(2, "0");
+  const answered = new Set(state.segments.filter((s) => !s.deleted).map((s) => s.q));
+  const awaiting =
+    !listening && state.status === "running" && waitingFor
+      ? waitingFor === "flagRetry"
+        ? "Space दबाकर शब्द दोबारा बोलिए"
+        : "जवाब दीजिए: Ctrl दबाकर “हाँ” या “नहीं”"
+      : null;
 
   return (
-    <div className="exam" ref={rootRef} tabIndex={0} role="application" aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands.">
-      <div className="exam-top">
-        <span>
-          {state.config.studentName} · {state.config.testTitle}
-        </span>
-        <span className={`timer ${remainingSec < 60 && state.status === "running" ? "low" : ""}`} aria-hidden>
-          {state.status === "running" || state.status === "submitted" ? `${mm}:${ss}` : `${state.config.minutes}:00`}
-        </span>
-      </div>
+    <div
+      className={`exam ${listening ? `is-${listening}` : ""}`}
+      ref={rootRef}
+      tabIndex={0}
+      role="application"
+      aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands."
+    >
+      <header className="exam-top">
+        <div className="exam-id">
+          <span lang="hi">{state.config.studentName}</span>
+          <span className="exam-title">{state.config.testTitle}</span>
+        </div>
+        <div className="timer-box" aria-hidden>
+          <span className="timer-label" lang="hi">
+            समय बचा
+          </span>
+          <span className={`timer ${remainingSec < 60 && state.status === "running" ? "low" : ""}`}>
+            {state.status === "running" || state.status === "submitted" ? `${mm}:${ss}` : `${state.config.minutes}:00`}
+          </span>
+        </div>
+      </header>
 
       {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
 
       {state.status === "ready" && !needsResume && (
-        <div className="banner">Hold Ctrl and say “परीक्षा शुरू करो” to begin</div>
+        <div className="banner ready">
+          <span className="banner-hi" lang="hi">
+            Ctrl दबाकर बोलिए: “परीक्षा शुरू करो”
+          </span>
+          <span className="banner-en">Hold Ctrl and say “परीक्षा शुरू करो” to begin</span>
+        </div>
       )}
 
-      <div className={`mic ${listening ?? ""}`} aria-hidden>
-        {listening === "dictate" ? "● उत्तर सुन रहा है" : listening === "command" ? "● आदेश सुन रहा है" : "Space = उत्तर · Ctrl = आदेश"}
+      <div className="status-row" aria-hidden>
+        <div className={`mic ${listening ?? ""}`}>
+          {listening ? (
+            <>
+              <span className="mic-dot" />
+              <span className="mic-text" lang="hi">
+                {listening === "dictate" ? "उत्तर सुन रहा है" : "आदेश सुन रहा है"}
+              </span>
+              <span className="mic-en">{listening === "dictate" ? "Dictating" : "Command"}</span>
+            </>
+          ) : (
+            <span className="mic-idle">
+              <kbd>Space</kbd> <span lang="hi">उत्तर</span>
+              <span className="mic-sep" />
+              <kbd>Ctrl</kbd> <span lang="hi">आदेश</span>
+            </span>
+          )}
+        </div>
+        {awaiting && (
+          <div className="awaiting" lang="hi">
+            {awaiting}
+          </div>
+        )}
       </div>
 
       {q && state.status !== "ready" && (
         <section className="question" lang="hi">
           <div className="qnum">
-            प्रश्न {q.n} / {state.config.questions.length}
+            <span>
+              प्रश्न {q.n} / {state.config.questions.length}
+            </span>
+            <span className="qdots" aria-hidden>
+              {state.config.questions.map((x) => (
+                <span key={x.n} className={`qdot ${x.n === q.n ? "current" : ""} ${answered.has(x.n) ? "answered" : ""}`}>
+                  {x.n}
+                </span>
+              ))}
+            </span>
           </div>
           <div className="qtext">{q.text}</div>
+        </section>
+      )}
+
+      {state.status !== "ready" && (
+        <section className="answer" lang="hi" aria-label="Answer so far">
+          {segs.length ? segs.map((s, i) => <SegmentView key={s.id} seg={s} index={i} />) : <p className="empty">अभी कुछ नहीं लिखा</p>}
         </section>
       )}
 
@@ -176,19 +237,19 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         </div>
       )}
 
-      {state.status !== "ready" && (
-        <section className="answer" lang="hi" aria-label="Answer so far">
-          {segs.length ? segs.map((s, i) => <SegmentView key={s.id} seg={s} index={i} />) : <p className="empty">अभी कुछ नहीं लिखा</p>}
-        </section>
-      )}
-
       <div className="spoken" lang="hi">
-        🔊 {lastSpoken || "…"}
+        <svg className="spoken-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+          <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+        <span>{lastSpoken || "…"}</span>
       </div>
 
       {state.status === "submitted" && (
         <div className="done">
-          <p>जमा हो गया · Submitted</p>
+          <p lang="hi">
+            जमा हो गया <span lang="en">· Submitted</span>
+          </p>
           <button type="button" className="primary" onClick={() => onOpenScript(state)}>
             Open answer script (teacher) →
           </button>
@@ -202,22 +263,35 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <ul lang="hi">
           {LEGEND.map(([hi, en]) => (
             <li key={hi}>
-              <span>{hi}</span> <em>{en}</em>
+              <span>{hi}</span> <em lang="en">{en}</em>
             </li>
           ))}
         </ul>
       </aside>
 
       <footer className="exam-foot">
-        <button
-          type="button"
-          className="link"
-          onClick={() => {
-            if (window.confirm("End this test and discard it?")) onAbandon();
-          }}
-        >
-          Teacher: discard test
-        </button>
+        {confirmDiscard ? (
+          <span className="discard-confirm">
+            <span>Discard this test? Answers will be deleted.</span>
+            <button type="button" className="link danger" onClick={onAbandon}>
+              Yes, discard
+            </button>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setConfirmDiscard(false);
+                rootRef.current?.focus();
+              }}
+            >
+              Cancel
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="link" onClick={() => setConfirmDiscard(true)}>
+            Teacher: discard test
+          </button>
+        )}
       </footer>
     </div>
   );
@@ -233,9 +307,11 @@ function SegmentView({ seg, index }: { seg: Segment; index: number }) {
         const f = flagged.get(i);
         const cls = f ? (f.status === "open" || f.status === "unresolved" ? "flag" : "flag-ok") : undefined;
         return (
-          <span key={i} className={cls}>
-            {w}
-            {f?.status === "unresolved" ? " [?]" : ""}{" "}
+          <span key={i}>
+            <span className={cls}>
+              {w}
+              {f?.status === "unresolved" ? " [?]" : ""}
+            </span>{" "}
           </span>
         );
       })}
