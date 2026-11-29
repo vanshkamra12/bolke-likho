@@ -18,6 +18,15 @@ export interface Engine {
 
 // ---- Chrome / Edge Web Speech API --------------------------------------------
 
+/** Some engines never fire audiostart; after onstart, wait this long before beeping "mic live". */
+const AUDIOSTART_FALLBACK_MS = 400;
+/** Beep anyway if the recogniser has not started by then, so she is never left waiting. */
+const START_TIMEOUT_MS = 2000;
+/** After the key is released, wait this long for the final result, then use what was heard. */
+const FINAL_RESULT_TIMEOUT_MS = 2000;
+/** Restarts allowed in one hold. Enough for minutes of thinking pauses; stops a tight loop if Chrome keeps ending at once. */
+const MAX_RESTARTS = 50;
+
 type SR = any; // the Web Speech API has no bundled TypeScript types
 
 export function webSpeechSupported(): boolean {
@@ -76,7 +85,7 @@ export class WebSpeechEngine implements Engine {
     rec.maxAlternatives = 1;
     // Every handler first checks that `rec` is still the current instance. Chrome
     // aborts an older session when a newer one starts, and that older instance then
-    // fires late onresult/onend events. Without this guard its words leaked into
+    // fires late onresult/onend events. Without this guard its words would leak into
     // the next hold, and its onend could call start() again and abort the new one.
     rec.onresult = (e: any) => {
       if (this.rec !== rec) return;
@@ -124,8 +133,8 @@ export class WebSpeechEngine implements Engine {
       // counts: she said it.
       this.commitSession();
       // Chrome ends continuous recognition after a pause or ~60 s; restart while the
-      // key is still held. The cap stops a tight loop if Chrome keeps ending at once.
-      if (this.holding && !this.error && this.restarts < 50) {
+      // key is still held.
+      if (this.holding && !this.error && this.restarts < MAX_RESTARTS) {
         this.restarts++;
         try {
           rec.start();
@@ -195,13 +204,13 @@ export class WebSpeechEngine implements Engine {
       // come early. onstart is only a fallback for engines that skip audiostart, and
       // errors resolve at once so the controller is never left waiting.
       rec.onaudiostart = finish;
-      rec.onstart = () => setTimeout(finish, 400);
+      rec.onstart = () => setTimeout(finish, AUDIOSTART_FALLBACK_MS);
       const prevError = rec.onerror;
       rec.onerror = (e: any) => {
         prevError(e);
         finish();
       };
-      setTimeout(finish, 2000); // never block the student on a slow start
+      setTimeout(finish, START_TIMEOUT_MS);
       try {
         rec.start();
         this.active = true;
@@ -232,8 +241,7 @@ export class WebSpeechEngine implements Engine {
       // again, so do not wait for it.
       if (!this.active) return finish();
       this.ended = finish;
-      // Wait at most 2 s for the final result, then use what we have.
-      setTimeout(finish, 2000);
+      setTimeout(finish, FINAL_RESULT_TIMEOUT_MS);
       try {
         rec.stop();
       } catch {
@@ -251,6 +259,9 @@ export class WebSpeechEngine implements Engine {
 
 // ---- Sarvam AI (optional, needs SARVAM_API_KEY on the server) -----------------
 
+/** A clip smaller than this (about a quarter second of opus) holds no speech; skip the request. */
+const MIN_CLIP_BYTES = 2000;
+
 export class SarvamEngine implements Engine {
   readonly name = "Sarvam saaras (server)";
   constructor(private keyterms: string[]) {}
@@ -259,7 +270,7 @@ export class SarvamEngine implements Engine {
   async start(): Promise<void> {}
 
   async stop(audio: Blob | null): Promise<Heard> {
-    if (!audio || audio.size < 2000) return { text: "", confidence: 0, error: "no-speech" };
+    if (!audio || audio.size < MIN_CLIP_BYTES) return { text: "", confidence: 0, error: "no-speech" };
     try {
       const res = await fetch("/api/stt", {
         method: "POST",
@@ -281,6 +292,9 @@ export class SarvamEngine implements Engine {
 }
 
 // ---- Microphone recorder (keeps every hold's audio for the teacher) -----------
+
+/** If the mic track dies (device unplugged), MediaRecorder may never fire 'stop'. */
+const RECORDER_STOP_TIMEOUT_MS = 1500;
 
 export class Recorder {
   private stream: MediaStream | null = null;
@@ -383,8 +397,7 @@ export class Recorder {
         resolve(chunks.length ? new Blob(chunks, { type: mr.mimeType || "audio/webm" }) : null);
       };
       mr.onstop = finish;
-      // If the mic track died (device unplugged) 'stop' may never fire; do not hang.
-      setTimeout(finish, 1500);
+      setTimeout(finish, RECORDER_STOP_TIMEOUT_MS);
       try {
         mr.stop();
       } catch {

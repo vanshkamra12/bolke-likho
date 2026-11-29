@@ -91,8 +91,8 @@ export class ExamController {
       this.engine = ws;
     }
     // After a reload the page has no user gesture, so Chrome blocks speech until
-    // her first key press. That applies to a "ready" exam too: otherwise the
-    // greeting was spoken into the void and she heard nothing.
+    // her first key press. That applies to a "ready" exam too: the greeting waits
+    // for that key press, because before it she would hear nothing.
     this.needsResume = Boolean(opts.resumed && (state.status === "running" || state.status === "ready"));
   }
 
@@ -197,8 +197,8 @@ export class ExamController {
   async startHold(kind: HoldKind) {
     if (this.listening || this.disposed) return;
     if (this.busy) {
-      // Processing the last hold takes up to ~2 s. Ignoring a press during that
-      // time silently lost what she said next, so start it as soon as we are free.
+      // Processing the last hold takes up to ~2 s. A press during that time is
+      // queued and starts as soon as we are free, so what she says next is kept.
       this.queuedHold = kind;
       return;
     }
@@ -372,8 +372,7 @@ export class ExamController {
       case "time":
         return this.say(s.status === "running" ? SAY.timeLeft(this.remainingSec()) : SAY.totalTime(s.config.minutes));
       case "repeat":
-        // Not awaited: holding the hold open until the replay ends meant a key
-        // press could not interrupt it.
+        // Not awaited, so a key press can interrupt the replay.
         void repeatLast();
         return;
       case "help":

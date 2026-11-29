@@ -1,5 +1,5 @@
-// Pure operations on the student's answer segments. The exam flow calls these;
-// keeping them free of browser APIs lets them be unit tested.
+// Operations on the student's answer segments that need no browser: finding
+// live lines, replacing a word, and summing up progress before submit.
 import type { Question, Segment } from "../types";
 import { bareWord } from "./text";
 

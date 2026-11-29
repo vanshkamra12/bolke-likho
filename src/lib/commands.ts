@@ -1,5 +1,5 @@
 // Voice command recognition: fuzzy matching of what she said against the
-// command phrases. Pure functions, unit tested in commands.test.ts.
+// command phrases. Tolerant of accents and short filler words; a half-clear match is confirmed before it runs.
 import { extractNumber, normalizeForMatch, similarity } from "./text";
 
 export type CommandId =

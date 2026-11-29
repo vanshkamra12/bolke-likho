@@ -1,4 +1,4 @@
-// Exam clock arithmetic, kept pure so the timer rules can be unit tested.
+// Exam clock arithmetic: time left, and when to announce the minutes left.
 
 /**
  * Whole seconds left. Rounds up so the clock shows 00:00, and the exam is
