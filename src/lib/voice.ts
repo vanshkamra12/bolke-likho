@@ -19,10 +19,15 @@ export function loadVoices(): Promise<SpeechSynthesisVoice | null> {
       return voices.length > 0;
     };
     if (pick()) return resolve(hindiVoice);
-    speechSynthesis.onvoiceschanged = () => {
+    // Chrome loads voices asynchronously: getVoices() is [] until 'voiceschanged'.
+    // addEventListener (not onvoiceschanged =) so several callers can wait at once.
+    const onChange = () => {
       pick();
+      speechSynthesis.removeEventListener?.("voiceschanged", onChange);
       resolve(hindiVoice);
     };
+    if (typeof speechSynthesis.addEventListener === "function") speechSynthesis.addEventListener("voiceschanged", onChange);
+    else speechSynthesis.onvoiceschanged = onChange;
     setTimeout(() => resolve(hindiVoice), 1500);
   });
 }
@@ -37,25 +42,74 @@ interface Item { text: string; rate: number; done: () => void }
 const queue: Item[] = [];
 let playing = false;
 
+// Chrome can garbage-collect an utterance that nothing references while it is
+// still speaking, and then its onend never fires. Holding it here prevents that.
+const live = new Set<SpeechSynthesisUtterance>();
+// Resolves the part being spoken right now; called on interrupt so the queue
+// never waits for an 'end'/'error' event that Chrome may not send after cancel().
+let finishCurrent: (() => void) | null = null;
+let lastCancel = 0;
+
 /** Stop any speech now and drop everything queued. */
 export function stopSpeaking() {
   speakToken++;
   while (queue.length) queue.shift()!.done();
-  if (ttsSupported()) speechSynthesis.cancel();
+  if (ttsSupported()) speechSynthesis.cancel(); // fires onerror 'interrupted'/'canceled' (ignored)
+  lastCancel = performance.now();
+  finishCurrent?.();
 }
 
 function speakOne(part: string, rate: number): Promise<void> {
   return new Promise<void>((resolve) => {
     const u = new SpeechSynthesisUtterance(part);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = () => {
+      clearTimeout(timer);
+      live.delete(u);
+      if (finishCurrent === finish) finishCurrent = null;
+      resolve();
+    };
+    finishCurrent = finish;
+    live.add(u);
     u.lang = "hi-IN";
     if (hindiVoice) u.voice = hindiVoice;
     u.rate = rate;
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
-    // Safety net: never hang if the browser drops the 'end' event.
-    setTimeout(resolve, 2000 + part.length * 120);
+    u.onend = finish;
+    u.onerror = finish;
+    // Safety net: never hang if the browser drops the 'end' event. If it is still
+    // speaking when the timer runs out (slow voice), wait a little longer, up to 3 times.
+    let extra = 0;
+    const guard = () => {
+      if (speechSynthesis.speaking && extra++ < 3) timer = setTimeout(guard, 1500);
+      else finish();
+    };
+    timer = setTimeout(guard, 2000 + part.length * 120);
+    // After the tab was hidden Chrome can leave synthesis paused; speak() then queues silently.
+    if (speechSynthesis.paused) speechSynthesis.resume();
     speechSynthesis.speak(u);
   });
+}
+
+/**
+ * Split text into parts Chrome speaks reliably: by sentence, and long sentences
+ * (dictation often has no punctuation) at commas or spaces. Chrome's network voices
+ * stop after about 15 s of continuous speech and never fire 'end'.
+ */
+export function splitForSpeech(text: string, max = 160): string[] {
+  const out: string[] = [];
+  for (const sentence of text.split(/(?<=[।?!.])\s+/)) {
+    let rest = sentence.trim();
+    while (rest.length > max) {
+      const head = rest.slice(0, max);
+      let cut = head.lastIndexOf(",") + 1; // keep the comma with the first part
+      if (cut < max / 3) cut = head.lastIndexOf(" ");
+      if (cut < max / 3) cut = max;
+      out.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
 }
 
 async function pump() {
@@ -64,9 +118,13 @@ async function pump() {
   while (queue.length) {
     const item = queue.shift()!;
     const token = speakToken;
-    // Chrome cuts off long utterances, so speak sentence by sentence.
-    const parts = item.text.split(/(?<=[।?!.])\s+/).filter((p) => p.trim());
+    // Chrome cuts off long utterances, so speak in short parts.
+    const parts = splitForSpeech(item.text);
     for (const part of parts) {
+      // Chrome sometimes silently drops a speak() issued right after cancel()
+      // (e.g. "परीक्षा जमा हो चुकी है" straight after a key press). A short gap avoids it.
+      const sinceCancel = performance.now() - lastCancel;
+      if (sinceCancel < 80) await new Promise((r) => setTimeout(r, 80 - sinceCancel));
       if (token !== speakToken) break;
       await speakOne(part, item.rate);
     }

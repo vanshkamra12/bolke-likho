@@ -25,13 +25,44 @@ export function webSpeechSupported(): boolean {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
+/**
+ * Which browser is this, and does its Web Speech recognition really work for hi-IN?
+ * Brave, Opera, Vivaldi and plain Chromium expose webkitSpeechRecognition but it
+ * fails (usually with a 'network' error) because they lack Google's speech service.
+ */
+export function detectBrowser(): { name: string; supported: boolean } {
+  const nav = navigator as any;
+  const ua = navigator.userAgent;
+  const brands: string[] = (nav.userAgentData?.brands ?? []).map((b: any) => String(b.brand));
+  if (nav.brave) return { name: "Brave", supported: false };
+  if (brands.includes("Microsoft Edge") || /Edg\//.test(ua)) return { name: "Microsoft Edge", supported: true };
+  if (brands.includes("Opera") || /OPR\//.test(ua)) return { name: "Opera", supported: false };
+  if (/Vivaldi|YaBrowser|SamsungBrowser/.test(ua)) return { name: "this Chromium-based browser", supported: false };
+  if (/Firefox\//.test(ua)) return { name: "Firefox", supported: false };
+  // Headless Google Chrome (automated tests) reports only a "Chromium" brand.
+  if (brands.includes("Google Chrome") || /HeadlessChrome\//.test(ua)) return { name: "Google Chrome", supported: true };
+  if (/Chrome\//.test(ua)) {
+    const chromiumOnly = brands.length > 0 || /Chromium\//.test(ua);
+    return chromiumOnly ? { name: "Chromium", supported: false } : { name: "Google Chrome", supported: true };
+  }
+  if (/Safari\//.test(ua)) return { name: "Safari", supported: false };
+  return { name: "this browser", supported: false };
+}
+
 export class WebSpeechEngine implements Engine {
   readonly name = "Chrome built-in (hi-IN)";
   private rec: SR | null = null;
   private holding = false;
-  private finals: string[] = [];
-  private interim = "";
-  private confidences: number[] = [];
+  /** True between start() and onend of the current instance. */
+  private active = false;
+  /** Text from earlier recognition sessions within this hold (Chrome ends and we restart). */
+  private committed: string[] = [];
+  private committedConf: number[] = [];
+  /** The current session, rebuilt from the full results list on every event. */
+  private sessionFinal = "";
+  private sessionInterim = "";
+  private sessionConf: number[] = [];
+  private restarts = 0;
   private error: Heard["error"];
   private ended: (() => void) | null = null;
 
@@ -43,40 +74,62 @@ export class WebSpeechEngine implements Engine {
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    // Every handler first checks that `rec` is still the current instance. Chrome
+    // aborts an older session when a newer one starts, and that older instance then
+    // fires late onresult/onend events. Without this guard its words leaked into
+    // the next hold, and its onend could call start() again and abort the new one.
     rec.onresult = (e: any) => {
-      let interim = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      if (this.rec !== rec) return;
+      // e.results is the complete list for this session. Rebuilding from it on each
+      // event (instead of appending from e.resultIndex) is idempotent, so a final
+      // result that Chrome delivers twice can never be written twice.
+      const finals: string[] = [];
+      const interim: string[] = [];
+      const conf: number[] = [];
+      for (let i = 0; i < e.results.length; i++) {
         const r = e.results[i];
+        const t = String(r[0]?.transcript ?? "").trim();
+        if (!t) continue;
         if (r.isFinal) {
-          this.finals.push(r[0].transcript.trim());
-          this.confidences.push(r[0].confidence ?? 0);
+          finals.push(t);
+          conf.push(r[0].confidence ?? 0);
         } else {
-          interim += r[0].transcript;
+          interim.push(t);
         }
       }
-      this.interim = interim.trim();
+      this.sessionFinal = finals.join(" ");
+      this.sessionInterim = interim.join(" ");
+      this.sessionConf = conf;
       this.onInterim?.(this.currentText());
     };
     rec.onerror = (e: any) => {
+      if (this.rec !== rec) return;
+      // 'no-speech' (about 8 s of silence while she thinks with Space held) and
+      // 'aborted' are not fatal: onend restarts while the key is held. Only errors
+      // that a restart cannot fix stop listening.
       const map: Record<string, Heard["error"]> = {
         network: "network",
         "not-allowed": "not-allowed",
         "service-not-allowed": "not-allowed",
-        "no-speech": "no-speech",
+        "no-speech": undefined,
         aborted: undefined,
       };
-      this.error = e.error in map ? map[e.error] : "other";
+      if (e.error === "no-speech" && !this.holding) this.error = "no-speech";
+      else this.error = e.error in map ? map[e.error] : "other";
     };
     rec.onend = () => {
-      // Chrome ends recognition after a pause; restart while the key is still held,
-      // keeping everything heard so far.
-      if (this.holding && !this.error) {
-        if (this.interim) {
-          this.finals.push(this.interim);
-          this.interim = "";
-        }
+      if (this.rec !== rec) return;
+      this.active = false;
+      // Keep what this session heard. An interim that Chrome never finalised still
+      // counts: she said it.
+      this.commitSession();
+      // Chrome ends continuous recognition after a pause or ~60 s; restart while the
+      // key is still held. The cap stops a tight loop if Chrome keeps ending at once.
+      if (this.holding && !this.error && this.restarts < 50) {
+        this.restarts++;
         try {
           rec.start();
+          this.active = true;
           return;
         } catch {
           /* fall through and finish */
@@ -90,17 +143,45 @@ export class WebSpeechEngine implements Engine {
   /** Optional live-transcript callback for the screen. */
   onInterim?: (text: string) => void;
 
+  private commitSession() {
+    const t = [this.sessionFinal, this.sessionInterim].filter(Boolean).join(" ").trim();
+    if (t) this.committed.push(t);
+    this.committedConf.push(...this.sessionConf);
+    this.sessionFinal = "";
+    this.sessionInterim = "";
+    this.sessionConf = [];
+  }
+
   private currentText() {
-    return [...this.finals, this.interim].filter(Boolean).join(" ").trim();
+    return [...this.committed, this.sessionFinal, this.sessionInterim].filter(Boolean).join(" ").trim();
+  }
+
+  private detach() {
+    const old = this.rec;
+    const wasActive = this.active;
+    this.rec = null; // its late events are now ignored (see the guard in create())
+    this.active = false;
+    if (old && wasActive) {
+      try {
+        old.abort();
+      } catch {
+        /* already ended */
+      }
+    }
   }
 
   start(): Promise<void> {
-    this.finals = [];
-    this.interim = "";
-    this.confidences = [];
+    this.detach(); // a previous hold's instance may still be ending
+    this.committed = [];
+    this.committedConf = [];
+    this.sessionFinal = "";
+    this.sessionInterim = "";
+    this.sessionConf = [];
+    this.restarts = 0;
     this.error = undefined;
     this.holding = true;
-    this.rec = this.create();
+    const rec = this.create();
+    this.rec = rec;
     return new Promise((resolve) => {
       let done = false;
       const finish = () => {
@@ -109,11 +190,21 @@ export class WebSpeechEngine implements Engine {
           resolve();
         }
       };
-      this.rec.onaudiostart = finish;
-      this.rec.onstart = () => setTimeout(finish, 150);
-      setTimeout(finish, 1200); // never block the student on a slow start
+      // Resolve (and so beep "mic live") on audiostart: that is when Chrome is really
+      // capturing. Words spoken before the beep can be lost, so the beep must not
+      // come early. onstart is only a fallback for engines that skip audiostart, and
+      // errors resolve at once so the controller is never left waiting.
+      rec.onaudiostart = finish;
+      rec.onstart = () => setTimeout(finish, 400);
+      const prevError = rec.onerror;
+      rec.onerror = (e: any) => {
+        prevError(e);
+        finish();
+      };
+      setTimeout(finish, 2000); // never block the student on a slow start
       try {
-        this.rec.start();
+        rec.start();
+        this.active = true;
       } catch {
         finish();
       }
@@ -130,14 +221,19 @@ export class WebSpeechEngine implements Engine {
         if (done) return;
         done = true;
         this.ended = null;
+        if (this.active) this.commitSession(); // timed out: use what we have
         const text = this.currentText();
-        const known = this.confidences.filter((c) => c > 0);
+        const known = [...this.committedConf, ...this.sessionConf].filter((c) => c > 0);
         const confidence = known.length ? Math.min(...known) : 0;
         resolve({ text, confidence, error: text ? undefined : (this.error ?? "no-speech") });
+        this.detach();
       };
+      // Already ended (e.g. after a network error): stop() would not fire onend
+      // again, so do not wait for it.
+      if (!this.active) return finish();
       this.ended = finish;
-      // Wait at most 1.5 s for the final result, then use what we have.
-      setTimeout(finish, 1500);
+      // Wait at most 2 s for the final result, then use what we have.
+      setTimeout(finish, 2000);
       try {
         rec.stop();
       } catch {
@@ -148,11 +244,8 @@ export class WebSpeechEngine implements Engine {
 
   abort() {
     this.holding = false;
-    try {
-      this.rec?.abort();
-    } catch {
-      /* ignore */
-    }
+    this.ended = null;
+    this.detach();
   }
 }
 
@@ -217,6 +310,28 @@ export class Recorder {
     return Boolean(this.stream);
   }
 
+  /**
+   * An AudioContext made without a user gesture (e.g. after a reload) starts
+   * "suspended" and the level meter reads silence. Call this from a key press.
+   */
+  resume() {
+    if (this.ctx?.state === "suspended") void this.ctx.resume().catch(() => {});
+  }
+
+  /** Release the microphone so the browser's "mic in use" indicator goes away. */
+  close() {
+    try {
+      this.mr?.state === "recording" && this.mr.stop();
+    } catch {
+      /* ignore */
+    }
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.stream = null;
+    this.analyser = null;
+    void this.ctx?.close().catch(() => {});
+    this.ctx = null;
+  }
+
   /** Root-mean-square level of the microphone right now (0..1). */
   level(): number {
     if (!this.analyser) return 0;
@@ -242,7 +357,12 @@ export class Recorder {
     if (!this.stream || typeof MediaRecorder === "undefined") return;
     this.chunks = [];
     try {
-      this.mr = new MediaRecorder(this.stream);
+      // Pick a container the browser can really record (Chrome/Edge: webm/opus,
+      // Safari: mp4). Passing an unsupported mimeType throws, so test first.
+      const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(
+        (t) => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(t),
+      );
+      this.mr = type ? new MediaRecorder(this.stream, { mimeType: type }) : new MediaRecorder(this.stream);
       this.mr.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
       this.mr.start();
     } catch {
@@ -254,11 +374,20 @@ export class Recorder {
     const mr = this.mr;
     if (!mr || mr.state === "inactive") return Promise.resolve(null);
     return new Promise((resolve) => {
-      mr.onstop = () => resolve(this.chunks.length ? new Blob(this.chunks, { type: mr.mimeType || "audio/webm" }) : null);
+      const chunks = this.chunks;
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        resolve(chunks.length ? new Blob(chunks, { type: mr.mimeType || "audio/webm" }) : null);
+      };
+      mr.onstop = finish;
+      // If the mic track died (device unplugged) 'stop' may never fire; do not hang.
+      setTimeout(finish, 1500);
       try {
         mr.stop();
       } catch {
-        resolve(null);
+        finish();
       }
     });
   }
