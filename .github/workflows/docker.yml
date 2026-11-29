@@ -7,30 +7,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Start with docker compose (no .env, no keys)
-        run: docker compose up -d --build
-      - name: Wait for port 3000
+      - name: Compose file is valid and no .env is present
         run: |
-          for i in $(seq 1 30); do
-            curl -fsS http://localhost:3000/api/health && break
-            sleep 2
-          done
+          docker compose config --quiet
+          test ! -e .env
+      - name: Start with docker compose (waits for the container health check)
+        run: docker compose up -d --build --wait --wait-timeout 120
       - name: Main screen is the app, not a default page
         run: |
+          curl -fsS http://localhost:3000/api/health
           curl -fsS http://localhost:3000/ | tee page.html
           grep -q "BolKe Likho" page.html
           curl -fsS http://localhost:3000/api/config | grep -q '"sarvam":false'
           curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/api/stt | grep -q 503
+      - name: Container runs as a non-root user
+        run: test "$(docker compose exec -T app id -u)" != "0"
       - name: Logs
         if: always()
         run: docker compose logs
-  unit-tests:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build

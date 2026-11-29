@@ -8,17 +8,20 @@
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT) || 3000;
 const SARVAM_API_KEY = (process.env.SARVAM_API_KEY || "").trim();
 const SARVAM_MODEL = process.env.SARVAM_MODEL || "saaras:v4";
 const SARVAM_MODE = process.env.SARVAM_MODE || "codemix";
-const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // one hold is a few hundred KB; this is generous
+const MIN_AUDIO_BYTES = 1000; // smaller than any real clip: a click, not speech
+const MAX_KEYTERMS = 50;
 
-const here = fileURLToPath(new URL(".", import.meta.url));
-const DIST = resolve(here, "..", "dist");
+const DIST = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "dist");
+const ASSETS = join(DIST, "assets") + sep;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -32,20 +35,50 @@ const MIME = {
   ".txt": "text/plain; charset=utf-8",
 };
 
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
 function sendJson(res, status, body) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
 }
 
+function sendText(res, status, text) {
+  res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" });
+  res.end(text);
+}
+
 async function readBody(req, limit) {
+  // Refuse an oversized upload before reading it, when the client says its size.
+  if (Number(req.headers["content-length"]) > limit) throw new HttpError(413, "audio too large");
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw Object.assign(new Error("too large"), { status: 413 });
+    if (size > limit) throw new HttpError(413, "audio too large");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
+}
+
+function audioExtension(mimeType) {
+  for (const ext of ["ogg", "mp4", "wav"]) if (mimeType.includes(ext)) return ext;
+  return "webm";
+}
+
+/** Glossary terms from the X-Keyterms header (URI-encoded JSON array), or null. */
+function parseKeyterms(header) {
+  if (!header) return null;
+  try {
+    const list = JSON.parse(decodeURIComponent(String(header)));
+    return Array.isArray(list) && list.length ? list.slice(0, MAX_KEYTERMS).map(String) : null;
+  } catch {
+    return null; // a bad header only loses the hint, not the transcription
+  }
 }
 
 async function handleStt(req, res) {
@@ -56,27 +89,20 @@ async function handleStt(req, res) {
   } catch (e) {
     return sendJson(res, e.status || 400, { error: e.message });
   }
-  if (audio.length < 1000) return sendJson(res, 400, { error: "audio too short" });
+  if (audio.length < MIN_AUDIO_BYTES) return sendJson(res, 400, { error: "audio too short" });
 
   const type = String(req.headers["content-type"] || "audio/webm").split(";")[0];
-  const ext = type.includes("ogg") ? "ogg" : type.includes("mp4") ? "mp4" : type.includes("wav") ? "wav" : "webm";
   const form = new FormData();
-  form.append("file", new Blob([audio], { type }), `clip.${ext}`);
+  form.append("file", new Blob([audio], { type }), `clip.${audioExtension(type)}`);
   form.append("model", SARVAM_MODEL);
   form.append("mode", SARVAM_MODE);
   form.append("language_code", "hi-IN");
-  const keyterms = req.headers["x-keyterms"];
-  if (keyterms && SARVAM_MODEL === "saaras:v4") {
-    try {
-      const list = JSON.parse(decodeURIComponent(String(keyterms)));
-      if (Array.isArray(list) && list.length) form.append("keyterms", JSON.stringify(list.slice(0, 50)));
-    } catch {
-      /* ignore bad header */
-    }
-  }
+  // Key-term biasing is a saaras:v4 feature; other models reject the field.
+  const keyterms = SARVAM_MODEL === "saaras:v4" ? parseKeyterms(req.headers["x-keyterms"]) : null;
+  if (keyterms) form.append("keyterms", JSON.stringify(keyterms));
 
   try {
-    const r = await fetch("https://api.sarvam.ai/speech-to-text", {
+    const r = await fetch(SARVAM_URL, {
       method: "POST",
       headers: { "api-subscription-key": SARVAM_API_KEY },
       body: form,
@@ -90,51 +116,72 @@ async function handleStt(req, res) {
   }
 }
 
-async function serveStatic(req, res) {
-  const url = new URL(req.url, "http://localhost");
-  let path = decodeURIComponent(url.pathname);
-  if (path.endsWith("/")) path += "index.html";
-  const file = normalize(join(DIST, path));
-  if (!file.startsWith(DIST)) {
-    res.writeHead(403);
-    return res.end("Forbidden");
+/** The file under DIST for a URL path, or null if the path tries to leave DIST. */
+function resolveStatic(pathname) {
+  const file = join(DIST, pathname.endsWith("/") ? `${pathname}index.html` : pathname);
+  // Compare with a trailing separator: a bare prefix check let "/../dist-old/x" through.
+  return file === DIST || file.startsWith(DIST + sep) ? file : null;
+}
+
+async function isFile(path) {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
   }
+}
+
+async function serveStatic(req, res, pathname) {
+  const file = resolveStatic(pathname);
+  if (!file) return sendText(res, 403, "Forbidden");
   let target = file;
-  try {
-    if (!(await stat(target)).isFile()) throw new Error("not a file");
-  } catch {
-    target = join(DIST, "index.html"); // single-page app fallback
+  if (!(await isFile(file))) {
+    // A missing file with an extension is a real 404 (e.g. an old hashed asset);
+    // answering it with index.html would hand the browser HTML as a script.
+    if (extname(file)) return sendText(res, 404, "Not found");
+    target = join(DIST, "index.html"); // single-page app: every route is the app
   }
+  let body;
   try {
-    const body = await readFile(target);
-    const isAsset = target.includes(`${join(DIST, "assets")}`);
-    res.writeHead(200, {
-      "Content-Type": MIME[extname(target)] || "application/octet-stream",
-      "Cache-Control": isAsset ? "public, max-age=31536000, immutable" : "no-cache",
-      // The page needs the microphone; nothing else.
-      "Permissions-Policy": "microphone=(self)",
-      "X-Content-Type-Options": "nosniff",
-    });
-    res.end(req.method === "HEAD" ? undefined : body);
+    body = await readFile(target);
   } catch {
-    res.writeHead(500, { "Content-Type": "text/plain" });
-    res.end("App not built. Run: npm run build");
+    return sendText(res, 500, "App not built. Run: npm run build");
   }
+  res.writeHead(200, {
+    "Content-Type": MIME[extname(target)] || "application/octet-stream",
+    // Vite puts a content hash in every asset name, so assets never change.
+    "Cache-Control": target.startsWith(ASSETS) ? "public, max-age=31536000, immutable" : "no-cache",
+    "Permissions-Policy": "microphone=(self)", // the page needs the microphone; nothing else
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(req.method === "HEAD" ? undefined : body);
+}
+
+async function route(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  let pathname;
+  try {
+    pathname = decodeURIComponent(url.pathname);
+  } catch {
+    return sendText(res, 400, "Bad request");
+  }
+  if (pathname === "/api/health") return sendJson(res, 200, { ok: true });
+  if (pathname === "/api/config") return sendJson(res, 200, { sarvam: Boolean(SARVAM_API_KEY) });
+  if (pathname === "/api/stt") {
+    if (req.method !== "POST") return sendJson(res, 405, { error: "POST only" });
+    return handleStt(req, res);
+  }
+  if (pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not found" });
+  if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "method not allowed" });
+  return serveStatic(req, res, pathname);
 }
 
 const server = createServer(async (req, res) => {
   try {
-    const { pathname } = new URL(req.url, "http://localhost");
-    if (pathname === "/api/health") return sendJson(res, 200, { ok: true });
-    if (pathname === "/api/config") return sendJson(res, 200, { sarvam: Boolean(SARVAM_API_KEY) });
-    if (pathname === "/api/stt") {
-      if (req.method !== "POST") return sendJson(res, 405, { error: "POST only" });
-      return await handleStt(req, res);
-    }
-    if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res, 405, { error: "method not allowed" });
-    return await serveStatic(req, res);
+    await route(req, res);
   } catch (e) {
-    sendJson(res, 500, { error: "server error", detail: String(e?.message || e) });
+    if (!res.headersSent) sendJson(res, 500, { error: "server error", detail: String(e?.message || e) });
+    else res.destroy();
   }
 });
 

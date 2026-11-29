@@ -1,6 +1,9 @@
 node_modules
 dist
 .git
+.github
 .env
-e2e/artifacts
+.env.*
+e2e
+docs
 *.log
