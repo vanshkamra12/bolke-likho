@@ -55,23 +55,41 @@ English, and English said in Hindi, also work: "next question", "नेक्स
 
 ## How it handles real speech
 
-**Her words, unchanged.** No AI touches the answer text. The only change the app makes is turning spoken punctuation into marks.
+### Her words, unchanged
 
-**Doubtful words.** After each answer the app checks at most 3 words: numbers and English words that are not in the question paper, and near-misses of the teacher's key terms. It asks "क्या आपका मतलब क्लोरोफिल है?" (did you mean chlorophyll?) or reads a number digit by digit: "यह शब्द पक्का नहीं: एक आठ सात पाँच। सही है?" (not sure of this word: one eight seven five, is it right?). She says हाँ to keep it, or नहीं and then re-says the word with `Space` held, or spells it ("सी एच एल"). A word she never confirms shows up as `[?]` in the teacher's script.
+No AI touches the answer text. The only change the app makes is turning spoken punctuation into marks.
 
-**Low-confidence lines.** When Chrome reports low confidence, the app reads the whole line back and asks whether it is right. If she says no, the line is removed and she can say it again.
+### Doubtful words
 
-**Accents.** Command matching treats common sound swaps as the same: ण/न, श/ष/स, व/ब, with or without nukta or chandrabindu. It accepts सवाल as well as प्रश्न, and regional forms like परसन. If a command is only half clear, the app asks "क्या आपने कहा: …? हाँ या नहीं।" (did you say …? yes or no). This normalising is used only to recognise commands, never on her answers.
+After each answer the app checks at most 3 words: numbers and English words that are not in the question paper, and near-misses of the teacher's key terms. It asks "क्या आपका मतलब क्लोरोफिल है?" (did you mean chlorophyll?) or reads a number digit by digit: "यह शब्द पक्का नहीं: एक आठ सात पाँच। सही है?" (not sure of this word: one eight seven five, is it right?). She says हाँ to accept it (the app replies "बदल दिया: क्लोरोफिल" (changed) for a key-term spelling, or "ठीक है" (okay) for a word kept as heard), or नहीं and then re-says the word with `Space` held, or spells it ("सी एच एल"). A word she never confirms shows up as `[?]` in the teacher's script.
 
-**Wrong key, slips and stuck keys.** If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds, key auto-repeat and pressing both keys together are ignored. If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+### Low-confidence lines
 
-**Thinking pauses.** She can keep `Space` held while she thinks. Chrome's recogniser stops after a silence or about a minute; the app restarts it while the key is down and keeps every word.
+When Chrome reports low confidence, the app reads the whole line back and asks whether it is right. If she says yes, it replies "ठीक है"; if she says no, the line is removed and she can say it again.
 
-**Interrupting.** Any key press cuts off what the app is saying. The app never listens while it is talking.
+### Accents
 
-**When things fail.** If the network drops, the recording is saved as `[ऑडियो n]` for the teacher to listen to. A blocked microphone gets "माइक बंद है, शिक्षक को बुलाइए।" (the mic is off, call the teacher). Everything is saved after each change; after a page reload, her first key press tells her where she is, and the timer has kept running. She hears warnings at 5 minutes and 1 minute, and the test submits itself at zero.
+Command matching treats common sound swaps as the same: ण/न, श/ष/स, व/ब, with or without nukta or chandrabindu. It accepts सवाल as well as प्रश्न, and regional forms like परसन. If a command is only half clear, the app asks "क्या आपने कहा: …? हाँ या नहीं।" (did you say …? yes or no). This normalising is used only to recognise commands, never on her answers.
 
-**Low vision and screen readers.** The exam screen shows the question, her answer and the app's last reply in large yellow-on-black text, with a legend of keys and commands at the bottom for the teacher or an invigilator. The exam area uses `role="application"` so that Space and Ctrl reach the app under a screen reader. We have not yet tested it with NVDA.
+### Wrong key, slips and stuck keys
+
+If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+
+### Thinking pauses
+
+She can keep `Space` held while she thinks. Chrome's recogniser stops after a silence or about a minute; the app restarts it while the key is down and keeps every word.
+
+### Interrupting
+
+Any key press cuts off what the app is saying. The app never listens while it is talking.
+
+### When things fail
+
+If the network drops, the recording is saved as `[ऑडियो n]` for the teacher to listen to. A blocked microphone gets "माइक बंद है, शिक्षक को बुलाइए।" (the mic is off, call the teacher). Everything is saved after each change; after a page reload, her first key press tells her where she is, and the timer has kept running. She hears warnings at 5 minutes and 1 minute, and the test submits itself at zero.
+
+### Low vision and screen readers
+
+The exam screen shows the question, her answer and the app's last reply in large yellow-on-black text, scrolling so the newest line and the reply stay in view, with a legend of keys and commands at the bottom for the teacher or an invigilator. The exam area uses `role="application"` so that Space and Ctrl reach the app under a screen reader. We have not yet tested it with NVDA.
 
 ## Architecture
 
@@ -124,4 +142,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Team
 
-Team GoWeFlow: Rajbeer Singh Bimrah and Vansh Kamra.
+Team GoWeFlow: Rajbeer Singh Bimrah, Vansh Kamra
