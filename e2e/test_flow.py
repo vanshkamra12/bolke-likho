@@ -35,7 +35,7 @@ class FakeRecognition {
         this.onerror && this.onerror({ error: window.__speechError });
       }
       this.onend && this.onend();
-    }, 40);
+    }, window.__stopDelay || 40);
   }
   abort() { window.__queue.shift(); this.onend && this.onend(); }
 }
@@ -123,14 +123,26 @@ def main():
         print("Setup screen")
         page.goto(BASE)
         page.wait_for_selector("text=Start exam")
-        check("setup shows system checks", page.locator(".check").count() == 4)
+        check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
+        check("key-terms hint warns against answer keywords", "not answer keywords" in page.inner_text(".setup"))
+        page.evaluate("t => window.__queue.push(t)", "नमस्ते यह एक परीक्षण है")
+        page.click("text=Speech test")
+        page.wait_for_selector("text=Heard:", timeout=9000)
+        check("speech test shows what was heard", "नमस्ते यह एक परीक्षण है" in page.inner_text(".speech-msg"))
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
         page.click("text=Start exam")
         check("greeting names both keys", wait_spoken("नमस्ते सीमा") and "स्पेस" in spoken())
         page.screenshot(path=f"{ART}/2-exam-ready.png")
+
+        # Reload before the exam starts: Chrome blocks speech without a gesture, so
+        # the greeting must wait for her first key press instead of playing to nobody.
+        page.reload()
+        page.wait_for_selector("text=to continue the exam")
+        page.keyboard.press("a")
+        check("reload while 'ready': first key press greets her", wait_spoken("नमस्ते सीमा"), spoken())
 
         dictate("कुछ भी", "पहले कंट्रोल दबाकर बोलिए")
         command("परीक्षा शुरू करो", "3 प्रश्न, 10 मिनट")
@@ -179,6 +191,34 @@ def main():
         page.evaluate("window.__speechError = null")
         command("इसे हटाओ", "हटा दिया")
 
+        # Focus lost while Space is held (Alt+Tab, a popup): the hold must end and
+        # what she said must be kept, not left listening forever.
+        page.evaluate("window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "पत्तियाँ हरी होती हैं")
+        page.keyboard.down(" ")
+        time.sleep(0.65)
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        check("window blur ends the hold and keeps the words", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        check("not stuck listening after blur", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
+        page.keyboard.up(" ")
+        command("इसे हटाओ", "हटा दिया: पत्तियाँ हरी")
+
+        # A key pressed while the previous hold is still being processed is not lost.
+        page.evaluate("window.__stopDelay = 700")
+        page.evaluate("window.__spoken = []")
+        hold(" ", "पहला हिस्सा", ms=500)
+        hold(" ", "दूसरा हिस्सा", ms=1600)
+        page.evaluate("window.__stopDelay = 0")
+        end = time.time() + 6
+        while time.time() < end and "दूसरा हिस्सा" not in page.inner_text(".answer"):
+            time.sleep(0.1)
+        ok = "पहला हिस्सा" in page.inner_text(".answer") and "दूसरा हिस्सा" in page.inner_text(".answer")
+        time.sleep(0.3)
+        check("hold pressed during processing still records", ok, page.inner_text(".answer"))
+        command("इसे हटाओ", "हटा दिया: दूसरा हिस्सा")
+        command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
+
+        check("command legend visible for the teacher", "शब्द जाँचो" in page.inner_text(".legend"))
         command("कितना समय बचा है", "सेकंड बचे हैं")
         command("आखिरी लाइन सुनाओ", "यह 1857 में होता है")
         command("दोहराओ", "यह 1857 में होता है")
@@ -196,11 +236,12 @@ def main():
 
         print("Reload and resume")
         page.reload()
-        page.wait_for_selector("text=Press any key")
+        page.wait_for_selector("text=to continue the exam")
         page.evaluate("window.__spoken = []")
         page.keyboard.press("a")
         check("resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
         txt = page.inner_text(".answer")
+        check("mic indicator idle after resume", "सुन रहा है" not in page.inner_text(".mic"))
         check("answers survived the reload", "क्लोरोफिल" in txt and "1857" in txt, txt)
 
         print("Submit")

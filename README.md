@@ -15,9 +15,10 @@ docker compose up --build
 
 Then open **http://localhost:3000** in **Google Chrome** (or Microsoft Edge) and allow the microphone.
 
-- No `.env` file and no API keys are needed. Voice works out of the box with Chrome's built-in Hindi speech recognition.
+- No `.env` file and no API keys are needed. Voice uses Chrome's built-in Hindi recogniser (Google's online speech service), so no key is needed.
 - Use `localhost`. Browsers allow the microphone only on `localhost` or `https://`, not on a plain IP address like `http://192.168.x.x:3000`.
-- Firefox and Safari do not support the Web Speech API. The setup screen says so if you open it there.
+- Firefox and Safari do not support Hindi speech recognition here, and Brave, Opera and plain Chromium expose the API but it fails. The setup screen names your browser and warns if it is not Chrome or Edge.
+- Before handing over, press **Speech test (5 s)** on the setup screen and say a Hindi sentence: it shows exactly what Chrome heard.
 
 Without Docker: `npm ci && npm run build && npm start`, then open http://localhost:3000.
 
@@ -56,11 +57,13 @@ English and English spoken in Devanagari also work ("next question", "नेक�
 - **Doubtful words.** After each answer the app checks up to 3 flagged words: numbers and English words not in the paper, or near-misses of the teacher's key terms. It asks *"क्या आपका मतलब क्लोरोफिल है?"* or *"यह शब्द पक्का नहीं: एक आठ सात पाँच। सही है?"*. She says हाँ, or re-says the word, or spells it ("सी एच एल"). Unconfirmed words appear as `[?]` in the script.
 - **Low-confidence lines** are read back for her to accept or redo.
 - **Accents.** Command matching treats common sound swaps as equal (ण/न, श/ष/स, व/ब, nukta, chandrabindu) and accepts variants like सवाल for प्रश्न and परसन for प्रश्न. Unclear commands get *"क्या आपने कहा: …? हाँ या नहीं।"*.
-- **Mistakes.** A dictated command ("अगला प्रश्न" with `Space`) triggers "क्या यह आदेश था?". Holds under 0.4 s, key auto-repeat and both keys together are ignored.
+- **Mistakes.** A dictated command ("अगला प्रश्न" with `Space`) triggers "क्या यह आदेश था?". Holds under 0.4 s, key auto-repeat and both keys together are ignored. If the window loses focus while a key is held (Alt+Tab, a popup), the hold ends and what she said is kept, so the mic never stays stuck open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+- **Pauses.** Holding `Space` while thinking is fine: Chrome's recogniser stops after a silence or about a minute, and the app restarts it while the key is held, keeping every word.
 - **She can interrupt** any spoken reply by pressing a key. The app never listens while it is speaking.
 - **Failures.** If the network drops, the clip is saved as `[ऑडियो n]` for the teacher. A blocked mic produces "माइक बंद है, शिक्षक को बुलाइए।". Everything autosaves; after a reload her first key press says where she is, and the timer keeps running. At time-up the test is auto-submitted.
 - **Low vision.** The exam screen mirrors everything in large yellow-on-black text.
-- **Screen readers.** The exam area is `role="application"` and captures Space/Ctrl itself.
+- **Screen readers.** The exam area is `role="application"` and is designed to capture Space/Ctrl under screen readers (NVDA testing pending).
+- **On-screen legend.** The exam screen lists the keys and voice commands at the bottom for the teacher or an observer; the student hears the same list by saying "मदद".
 
 ## Architecture
 
@@ -87,11 +90,11 @@ Copy `.env.example` to `.env`, set `SARVAM_API_KEY`, and run `docker compose up 
 ## Tests
 
 ```bash
-npm test          # 33 unit tests: commands, accents, numbers, punctuation, flags
-npm run e2e       # 49 end-to-end checks in real Chrome (needs the app running + Python Playwright)
+npm test          # 41 unit tests: commands, accents, numbers, punctuation, flags, speech engine, TTS splitting
+npm run e2e       # 60 end-to-end checks in real Chrome (needs the app running + Python Playwright)
 ```
 
-The end-to-end test drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload/resume, submit and the answer script. Speech recognition and text-to-speech are replaced by fakes there so results are repeatable. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks port 3000.
+The end-to-end test drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload/resume, focus loss mid-hold, submit and the answer script. **The speech engine is simulated there:** speech recognition and text-to-speech are replaced by fakes so results are repeatable. The unit tests also run the recogniser wrapper against a fake that mimics Chrome's continuous-mode behaviour (session restarts, `no-speech`, duplicate finals, late events). None of this replaces testing with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks port 3000.
 
 ## Honest limitations (prototype)
 
