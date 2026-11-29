@@ -211,9 +211,14 @@ def main():
         command("प्रश्न एक पढ़ो", "प्रश्न 1।")
         dictate("पौधे क्लोरोफ़ील की मदद से भोजन बनाते हैं", "क्या आपका मतलब क्लोरोफिल है")
         command("दोहराओ", "क्या आपका मतलब क्लोरोफिल है")  # must re-ask, not cancel the question
-        command("हाँ", "")
+        command("हाँ", "बदल दिया: क्लोरोफिल")  # accepting a suggestion is confirmed aloud
         time.sleep(0.3)
         check("'दोहराओ' keeps a yes/no question open", "अभी कोई सवाल नहीं" not in spoken(), spoken())
+
+        # Keeping a doubtful word as heard also gets a reply, not silence.
+        dictate("यह 2024 में हुआ", "यह शब्द पक्का नहीं")
+        command("हाँ", "ठीक है।")
+        command("इसे हटाओ", "हटा दिया: यह 2024")
 
         dictate("यह 1875 में होता है", "यह शब्द पक्का नहीं: एक आठ सात पाँच")
         command("नहीं", "स्पेस दबाकर शब्द दोबारा बोलिए")
@@ -222,7 +227,10 @@ def main():
         page.evaluate("window.__conf = 0.4")
         dictate("सूरज की रोशनी जरूरी है", "पक्का नहीं सुना")
         command("नहीं", "हटा दिया, दोबारा बोलिए")
+        dictate("पत्ते हरे होते हैं", "पक्का नहीं सुना")
+        command("हाँ", "ठीक है।")  # a read-back line she accepts is confirmed aloud
         page.evaluate("window.__conf = 0.92")
+        command("इसे हटाओ", "हटा दिया: पत्ते हरे")
 
         dictate("अगला प्रश्न", "क्या यह आदेश था")
         command("नहीं", "प्रश्न 1 में लिख लिया")

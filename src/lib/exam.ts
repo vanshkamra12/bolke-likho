@@ -604,8 +604,11 @@ export class ExamController {
         return this.acceptDictation(p.text, p.audio, p.confidence);
       case "lowConfidence": {
         const seg = this.state.segments.find((x) => x.id === p.segId);
-        if (!seg) return;
-        if (yes) return this.checkFlags(seg);
+        if (!seg) return this.say(SAY.nothingDone);
+        if (yes) {
+          this.say(SAY.kept); // then any doubtful word in the line is asked about
+          return this.checkFlags(seg);
+        }
         this.softDelete(seg, `student rejected low-confidence segment ${seg.id}`);
         return this.say(SAY.rejectedSegment);
       }
@@ -617,12 +620,15 @@ export class ExamController {
           this.pending = { kind: "flagRetry", segId: p.segId, flagIdx: p.flagIdx };
           return this.say(SAY.resayWord);
         }
+        // Every answer gets a spoken reply, even when no other word is waiting.
         if (flag.suggestion) {
           this.fixWord(seg, flag, flag.suggestion, "student confirmed glossary spelling");
+          this.say(SAY.replaced(flag.suggestion));
         } else {
           flag.status = "kept";
           this.log("edit", `word "${flag.word}" confirmed by student`);
           this.commit();
+          this.say(SAY.kept);
         }
         return this.nextFlag();
       }

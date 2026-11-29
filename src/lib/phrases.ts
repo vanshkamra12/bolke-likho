@@ -62,6 +62,8 @@ export const SAY = {
   resayWord: "स्पेस दबाकर शब्द दोबारा बोलिए, या स्पेलिंग बोलिए।",
   sayAgainOrSpell: "दोबारा बोलिए, या स्पेलिंग बोलिए।",
   replaced: (word: string) => `बदल दिया: ${word}।`,
+  /** She said हाँ to a doubtful word or a read-back line: nothing changes. */
+  kept: "ठीक है।",
   markedUnresolved: "निशान लगा दिया।",
 
   // Submitting
