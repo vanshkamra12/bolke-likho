@@ -730,7 +730,7 @@ const COMMAND_LABELS: Record<CommandId, string> = {
   time: "Time left",
   repeat: "Repeat last reply",
   help: "Help",
-  submit: "Submit",
+  submit: "Asked to submit",
   yes: "Yes (nothing was asked)",
   no: "No (nothing was asked)",
 };
