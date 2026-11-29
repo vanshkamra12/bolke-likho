@@ -93,6 +93,9 @@ textarea:lang(hi) { font-size: 17px; }
 .optional { font-weight: 500; color: var(--muted); font-size: 13px; margin-left: 4px; }
 .count { font-size: 13px; font-weight: 600; color: var(--ok); background: var(--ok-soft); padding: 2px 10px; border-radius: 999px; }
 .count.zero { color: var(--bad); background: var(--bad-soft); }
+.field-note { font-size: 13px; font-weight: 500; color: var(--muted); line-height: 1.4; }
+.field-note.bad { color: var(--bad); }
+input[aria-invalid="true"] { border-color: var(--bad); }
 .hint { color: var(--muted); font-size: 14px; line-height: 1.5; margin: 0 0 8px; }
 
 .tests { display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px; }

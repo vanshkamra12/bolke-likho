@@ -13,6 +13,8 @@ const DEMO_GLOSSARY = `chlorophyll=क्लोरोफिल
 GDP=जीडीपी
 photosynthesis=फोटोसिंथेसिस`;
 
+const MAX_MINUTES = 180;
+
 interface Checks {
   browser: { name: string; supported: boolean };
   speech: boolean;
@@ -25,7 +27,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [studentName, setStudentName] = useState("सीमा");
   const [rollNo, setRollNo] = useState("10-07");
   const [testTitle, setTestTitle] = useState("Class 10 practice test (demo)");
-  const [minutes, setMinutes] = useState(10);
+  const [minutes, setMinutes] = useState("10"); // a string, so the field can be cleared while typing
   const [paper, setPaper] = useState(DEMO_PAPER);
   const [glossary, setGlossary] = useState(DEMO_GLOSSARY);
   const [engine, setEngine] = useState<EngineKind>("webspeech");
@@ -50,6 +52,14 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   }, []);
 
   const questions = parseQuestions(paper);
+  // 1 to 180 minutes. Empty or 0 blocks Start; anything above 180 is capped.
+  const minutesNum = Math.round(Number(minutes));
+  const minutesValid = minutes.trim() !== "" && Number.isFinite(minutesNum) && minutesNum >= 1;
+  const minutesNote = !minutesValid
+    ? "Enter a time limit of 1 to 180 minutes."
+    : minutesNum > MAX_MINUTES
+      ? `The limit is ${MAX_MINUTES} minutes; ${MAX_MINUTES} will be used.`
+      : null;
 
   const micTest = async () => {
     unlockAudio();
@@ -102,7 +112,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
         studentName: studentName.trim() || "छात्र",
         rollNo: rollNo.trim(),
         testTitle: testTitle.trim() || "Practice test",
-        minutes: Math.max(1, Math.min(180, Number(minutes) || 10)),
+        minutes: Math.min(MAX_MINUTES, minutesNum),
         questions,
         glossary: parseGlossary(glossary),
         engine,
@@ -116,9 +126,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const passed = required.filter(Boolean).length;
   const startHint = !questions.length
     ? "Add at least one question to the paper to start."
-    : blocked
-      ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
-      : null;
+    : !minutesValid
+      ? "Enter a time limit (1 to 180 minutes) to start."
+      : blocked
+        ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
+        : null;
 
   return (
     <main className="setup">
@@ -154,7 +166,20 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
               </label>
               <label>
                 Time limit (minutes)
-                <input type="number" min={1} max={180} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} />
+                <input
+                  type="number"
+                  min={1}
+                  max={MAX_MINUTES}
+                  value={minutes}
+                  onChange={(e) => setMinutes(e.target.value)}
+                  aria-invalid={!minutesValid}
+                  aria-describedby={minutesNote ? "minutes-note" : undefined}
+                />
+                {minutesNote && (
+                  <span id="minutes-note" className={`field-note ${minutesValid ? "" : "bad"}`}>
+                    {minutesNote}
+                  </span>
+                )}
               </label>
             </div>
           </section>
@@ -220,7 +245,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
           <section className="card step start" aria-labelledby="step4">
             <StepHead n={4} id="step4" title="Hand over to the student" sub="The app greets her by name and explains both keys aloud in Hindi." />
             <div className="start-row">
-              <button type="button" className="primary" onClick={begin} disabled={!questions.length || blocked}>
+              <button type="button" className="primary" onClick={begin} disabled={!questions.length || !minutesValid || blocked}>
                 Start exam
                 <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
                   <path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

@@ -174,6 +174,11 @@ def main():
         check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
         check("key-terms hint warns against answer keywords", "not answer keywords" in page.inner_text(".setup"))
+        page.fill("input[type=number]", "")
+        check("empty time limit disables Start with a hint",
+              page.is_disabled("text=Start exam") and "1 to 180 minutes" in page.inner_text(".setup"))
+        page.fill("input[type=number]", "10")
+        check("valid time limit enables Start", page.is_enabled("text=Start exam"))
         page.evaluate("t => window.__queue.push(t)", "नमस्ते यह एक परीक्षण है")
         page.click("text=Speech test")
         page.wait_for_selector("text=Heard:", timeout=9000)
