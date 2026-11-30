@@ -407,6 +407,30 @@ def main():
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
         check("no JavaScript errors", not errors, "; ".join(errors))
+
+        print("Computer with no Hindi voice")
+        ctx2 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
+        ctx2.add_init_script(FAKES)
+        # Only an English voice: Chrome would read Hindi text as punctuation and digits.
+        ctx2.add_init_script("""
+          const en = { lang: "en-US", name: "Fake English", localService: true, voiceURI: "en", default: true };
+          window.speechSynthesis.getVoices = () => [en];
+        """)
+        p2 = ctx2.new_page()
+        p2.goto(BASE)
+        p2.wait_for_selector("text=Start exam")
+        p2.click("text=Voice test")
+        p2.wait_for_function("document.querySelector('.setup').innerText.includes('No Hindi voice works')", timeout=8000)
+        check("no Hindi voice: voice test says so", "No Hindi voice works" in p2.inner_text(".setup"))
+        check("no Hindi voice: setup check fails", "No Hindi voice on this computer" in p2.inner_text(".checks"))
+        p2.click("text=Start exam")
+        try:
+            p2.wait_for_selector("text=this computer has no Hindi voice", timeout=5000)
+            warned = True
+        except Exception:
+            warned = False
+        check("no Hindi voice: exam warns the teacher", warned)
+        ctx2.close()
         browser.close()
 
     print(f"\n{passed} passed, {len(failed)} failed")

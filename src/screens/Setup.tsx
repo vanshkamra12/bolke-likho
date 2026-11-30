@@ -94,7 +94,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     setVoiceMsg(
       r.ok
         ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted. ${r.detail}`
-        : `No Hindi voice played on this computer, although the beep did. Usually this computer has no working Hindi voice: on Windows add one in Settings > Time & language > Speech > Add voices > Hindi, then restart Chrome. ${r.detail}`,
+        : `No Hindi voice works on this computer (if you heard only punctuation or English numbers, an English voice was reading Hindi text). Add a Hindi voice: Windows: Settings > Time & language > Speech > Add voices > Hindi (India). Mac: System Settings > Accessibility > Spoken Content > System voice > Manage Voices > Hindi (Lekha). Then quit and reopen Chrome. ${r.detail}`,
     );
   };
 
@@ -306,7 +306,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 />
                 <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
                 <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
-                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
+                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice on this computer, so questions can't be read aloud in Hindi. Add one (Windows: Settings > Time & language > Speech > Add voices > Hindi; Mac: Spoken Content > Manage Voices > Lekha), then reopen Chrome." />
                 <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
               </div>
             ) : (

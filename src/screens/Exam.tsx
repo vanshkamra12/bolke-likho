@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { onVoiceProblem, stopSpeaking } from "../lib/voice";
+import { loadVoices, onVoiceProblem, stopSpeaking } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
 
@@ -39,6 +39,10 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [voiceIssue, setVoiceIssue] = useState(false);
   useEffect(() => onVoiceProblem(setVoiceIssue), []);
+  const [noHindiVoice, setNoHindiVoice] = useState(false);
+  useEffect(() => {
+    void loadVoices().then((v) => setNoHindiVoice(!v));
+  }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
@@ -194,7 +198,13 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         </div>
       </header>
 
-      {voiceIssue && (
+      {noHindiVoice && (
+        <div className="banner voice-issue" role="alert">
+          Teacher: this computer has no Hindi voice, so Hindi can't be read aloud. Add a Hindi voice in the computer's speech settings and reopen Chrome. · हिंदी आवाज़ नहीं है
+        </div>
+      )}
+
+      {voiceIssue && !noHindiVoice && (
         <div className="banner voice-issue" role="alert">
           Teacher: the app's voice is not playing on this laptop. Check the volume and sound output, and that this tab is not muted. · आवाज़ नहीं आ रही
         </div>

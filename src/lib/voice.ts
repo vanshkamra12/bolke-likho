@@ -1,8 +1,10 @@
 // Spoken output (Hindi text-to-speech) and earcons (beeps).
 
 let hindiVoice: SpeechSynthesisVoice | null = null;
-// Voices to try in order: the preferred Hindi voice, other Hindi voices, then the
-// browser's own choice for hi-IN (null). We move down the list when a voice never starts.
+// Voices to try in order: the preferred Hindi voice, then other Hindi voices.
+// Never a non-Hindi voice: an English voice given Hindi text skips every Hindi
+// letter and reads only punctuation and digits ("colon", "one two three").
+// null (browser's choice) is used only when the computer has no Hindi voice at all.
 let candidates: (SpeechSynthesisVoice | null)[] = [null];
 let candidateIndex = 0;
 let engineReset = false;
@@ -29,7 +31,7 @@ export function loadVoices(): Promise<SpeechSynthesisVoice | null> {
       const hindi = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("hi"));
       const ordered = [...hindi.filter((v) => v.localService), ...hindi.filter((v) => !v.localService)];
       hindiVoice = ordered[0] ?? null;
-      candidates = [...ordered, null];
+      candidates = ordered.length ? ordered : [null];
       candidateIndex = 0;
       return voices.length > 0;
     };
@@ -106,6 +108,8 @@ export function stopSpeaking() {
 // Chrome fires 'start' within a few hundred ms when a voice really plays. If a
 // voice is silent for this long, it is stuck or broken: try the next one.
 const START_TIMEOUT_MS = 2500;
+// Online voices (e.g. "Google हिन्दी") fetch audio first; the first sentence can take seconds.
+const ONLINE_START_TIMEOUT_MS = 7000;
 
 function speakOne(part: string, rate: number): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -190,7 +194,7 @@ function speakOne(part: string, rate: number): Promise<void> {
           lastVoiceError = lastVoiceError || "no-start";
           giveUpOnThisVoice();
         }
-      }, START_TIMEOUT_MS);
+      }, voice && !voice.localService ? ONLINE_START_TIMEOUT_MS : START_TIMEOUT_MS);
       // After the tab was hidden Chrome can leave synthesis paused; speak() then queues silently.
       if (speechSynthesis.paused) speechSynthesis.resume();
       speechSynthesis.speak(u);
@@ -214,6 +218,9 @@ export async function testVoice(): Promise<{ ok: boolean; voice: string; detail:
   const hindi = all.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("hi"));
   const names = hindi.map((v) => `${v.name}${v.localService ? "" : " (online)"}`).join(", ") || "none";
   const detail = `Voices on this computer: ${all.length}; Hindi: ${names}.${lastVoiceError ? ` Last error: ${lastVoiceError}.` : ""}`;
+  // Without a Hindi voice Chrome reads Hindi text with an English voice: only
+  // punctuation and digits come out. That is a failure even if "something" played.
+  if (!hindi.length) return { ok: false, voice: "none", detail };
   return { ok: !voiceProblem, voice: currentVoiceName(), detail };
 }
 
