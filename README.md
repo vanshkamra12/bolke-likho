@@ -18,6 +18,7 @@ A few things that trip people up:
 - Firefox and Safari don't offer Hindi speech recognition. Brave, Opera and plain Chromium expose the API, but it fails. The setup screen names your browser and warns you if it isn't Chrome or Edge.
 - Before handing the laptop over, press **Voice test** on the setup screen to confirm the app's Hindi voice actually plays on that laptop, then **Speech test (5 s)** and say a Hindi sentence. It shows exactly what Chrome heard.
 - If a voice is installed but never starts (a stuck speech engine, a muted or broken network voice), the app tries the next Hindi voice, then the browser default, and shows the teacher a warning on the exam screen.
+- **The app always speaks Hindi, even with no Hindi voice installed.** It ships a built-in Hindi voice (eSpeak NG compiled to WebAssembly, about 1.7 MB, loaded only when needed, works offline). In the default **Reading voice: Automatic** setting, the app uses the computer's own Hindi voice if there is one and it starts, and otherwise the built-in voice. It never reads Hindi with an English voice. Choose **Built-in Hindi voice** on the setup screen to get the same voice on every device. It sounds more robotic than a system voice like Lekha.
 
 Without Docker: `npm ci && npm run build && npm start`, then open the same address.
 
@@ -74,11 +75,15 @@ Command matching treats common sound swaps as the same: ण/न, श/ष/स, �
 
 ### Wrong key, slips and stuck keys
 
-If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A hold also ends by itself after 60 seconds, and pressing the key again after a release the browser never saw starts a fresh hold, so a lost key release can never leave the microphone open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
 
 ### Thinking pauses
 
-She can keep `Space` held while she thinks. Chrome's recogniser stops after a silence or about a minute; the app restarts it while the key is down and keeps every word.
+She can keep `Space` held while she thinks, for up to 60 seconds per hold. Chrome's recogniser stops after a silence; the app restarts it while the key is down and keeps every word.
+
+### Every keyboard, browser and touch screen
+
+The keys behave the same on Windows, macOS, Linux and ChromeOS, in Chrome, Edge, Safari, Firefox and other Chromium browsers. Either `Ctrl` key works, and Space is recognised by its key code or by the character it types, so unusual keyboard layouts work. While a Hindi input method is composing a word, Space belongs to it and the app ignores it. `Cmd+Space` and `Alt+Space` are left to the system. Space never scrolls the page or presses a button on the exam screen. On a phone or tablet (a touch screen with no keyboard), two large buttons, "Hold to answer · उत्तर" and "Hold for command · आदेश", work like the two keys.
 
 ### Interrupting
 
@@ -102,7 +107,8 @@ Browser (React + TypeScript, built with Vite)
  ├─ src/lib/commands.ts  accent-tolerant command matching
  ├─ src/lib/flags.ts     doubtful-word detection
  ├─ src/lib/text.ts      normalising, numbers, spoken punctuation, spelling
- ├─ src/lib/voice.ts     Hindi speech queue and beeps
+ ├─ src/lib/voice.ts     Hindi speech queue and beeps; picks the system or built-in voice
+ ├─ src/lib/tts-builtin.ts  built-in Hindi voice (eSpeak NG, WebAssembly, public/tts/)
  └─ src/lib/storage.ts   exam state in localStorage, audio clips in IndexedDB
 
 Node server (server/server.mjs, no dependencies)
@@ -141,6 +147,10 @@ This is a prototype, and these are the gaps we know about:
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+### Third-party
+
+The built-in Hindi voice is [eSpeak NG](https://github.com/espeak-ng/espeak-ng), from the npm package [`@echogarden/espeak-ng-emscripten`](https://github.com/echogarden-project/espeak-ng-emscripten), licensed under **GPL-3.0**. `scripts/vendor-tts.mjs` copies it into `public/tts/` at build time, along with its licence (`COPYING`). The engine file is not modified. Only the Hindi and English data files are kept, and those are unmodified too.
 
 ## Team
 

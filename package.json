@@ -5,7 +5,9 @@
   "description": "Voice-first Hindi exam scribe for blind and low-vision students",
   "type": "module",
   "scripts": {
+    "predev": "node scripts/vendor-tts.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/vendor-tts.mjs",
     "build": "vite build",
     "start": "node server/server.mjs",
     "typecheck": "tsc --noEmit",
@@ -13,6 +15,7 @@
     "e2e": "python3 e2e/test_flow.py"
   },
   "dependencies": {
+    "@echogarden/espeak-ng-emscripten": "0.3.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
