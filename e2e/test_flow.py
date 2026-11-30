@@ -263,6 +263,8 @@ def main():
 
         page.evaluate("window.__speechError = 'network'")
         dictate("", "इंटरनेट गया, आपकी आवाज़ सुरक्षित है")
+        check("network error in Chrome: teacher banner says check the internet",
+              page.locator(".recognition-issue").count() == 1 and "internet" in page.inner_text(".recognition-issue"))
         page.evaluate("window.__speechError = null")
         command("इसे हटाओ", "हटा दिया")
 
@@ -431,6 +433,114 @@ def main():
             warned = False
         check("no Hindi voice: exam warns the teacher", warned)
         ctx2.close()
+        # ---- Browsers where speech recognition does not work ----------------------
+        def speech_ctx(*scripts):
+            c = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
+            c.add_init_script(FAKES)
+            for sc in scripts:
+                c.add_init_script(sc)
+            pg = c.new_page()
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            pg.goto(BASE)
+            pg.wait_for_selector("text=Start exam")
+            pg.wait_for_selector(".checks")
+            return c, pg
+
+        print("Dia / Brave (Chromium without a speech service)")
+        DIA = """
+          Object.defineProperty(Navigator.prototype, "userAgentData", { configurable: true, get: () => ({
+            brands: [{ brand: "Not.A/Brand", version: "24" }, { brand: "Chromium", version: "158" }], mobile: false, platform: "macOS" }) });
+          Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true,
+            get: () => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36" });
+          window.__speechError = "network";
+        """
+        c5, p5 = speech_ctx(DIA)
+        checks_txt = p5.inner_text(".checks")
+        check("Dia: browser check says open in Chrome or Edge",
+              "not available in this browser" in checks_txt and "Google Chrome or Microsoft Edge" in checks_txt, checks_txt)
+        check("Dia: Start blocked with the same hint",
+              p5.is_disabled("text=Start exam") and "not available in this browser" in p5.inner_text(".start-row"), p5.inner_text(".start-row"))
+        p5.click("text=Speech test")
+        p5.wait_for_function("document.querySelector('.speech-msg').innerText.includes('network')", timeout=9000)
+        msg = p5.inner_text(".speech-msg")
+        check("Dia: speech test explains the network error and the fix", "not available in this browser" in msg and "Chrome" in msg, msg)
+        check("Dia: Start still blocked after a failed speech test", p5.is_disabled("text=Start exam"))
+        # If recognition really works here, a successful Speech test unlocks Start.
+        p5.evaluate("t => window.__queue.push(t)", "नमस्ते")
+        p5.click("text=Speech test")
+        p5.wait_for_selector("text=Heard:", timeout=9000)
+        check("Dia: a successful speech test unlocks Start", p5.is_enabled("text=Start exam"))
+        p5.click("text=Start exam")
+        p5.wait_for_selector(".exam")
+        time.sleep(0.5)
+        p5.evaluate("window.__spoken = []")
+        p5.keyboard.down("Control"); time.sleep(0.65); p5.keyboard.up("Control")
+        end = time.time() + 6
+        while time.time() < end and "इस ब्राउज़र में आवाज़ पहचानना" not in " ".join(p5.evaluate("window.__spoken")):
+            time.sleep(0.05)
+        said = " ".join(p5.evaluate("window.__spoken"))
+        check("Dia exam: failed recognition speaks the Hindi message", "इस ब्राउज़र में आवाज़ पहचानना काम नहीं कर रहा" in said, said)
+        banner_ok = p5.locator(".recognition-issue").count() == 1 and "Google Chrome or Microsoft Edge" in p5.inner_text(".recognition-issue")
+        check("Dia exam: teacher banner explains the fix", banner_ok, p5.inner_text(".exam")[:400])
+        # A working command clears the banner; a later failed dictation keeps her audio.
+        p5.evaluate("t => window.__queue.push(t)", "परीक्षा शुरू करो")
+        p5.keyboard.down("Control"); time.sleep(0.65); p5.keyboard.up("Control")
+        time.sleep(1.2)
+        check("Dia exam: banner clears when recognition works", p5.locator(".recognition-issue").count() == 0)
+        p5.evaluate("window.__spoken = []")
+        p5.keyboard.down(" "); time.sleep(0.8); p5.keyboard.up(" ")
+        end = time.time() + 6
+        while time.time() < end and "सुरक्षित" not in " ".join(p5.evaluate("window.__spoken")):
+            time.sleep(0.05)
+        said = " ".join(p5.evaluate("window.__spoken"))
+        check("Dia exam: failed dictation is kept as audio and she is told",
+              "आवाज़ पहचानना" in said and "आपकी आवाज़ सुरक्षित है" in said and "[ऑडियो 1]" in p5.inner_text(".answer"), said)
+        p5.evaluate("window.__spoken = []")
+        p5.keyboard.down(" "); time.sleep(0.8); p5.keyboard.up(" ")
+        end = time.time() + 6
+        while time.time() < end and "सुरक्षित" not in " ".join(p5.evaluate("window.__spoken")):
+            time.sleep(0.05)
+        said = " ".join(p5.evaluate("window.__spoken"))
+        check("Dia exam: the long Hindi message is not repeated", "सुरक्षित" in said and "इस ब्राउज़र" not in said, said)
+        c5.close()
+
+        print("Firefox (no speech recognition)")
+        FIREFOX = """
+          delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
+          Object.defineProperty(Navigator.prototype, "userAgentData", { configurable: true, get: () => undefined });
+          Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true,
+            get: () => "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0" });
+        """
+        c6, p6 = speech_ctx(FIREFOX)
+        checks_txt = p6.inner_text(".checks")
+        check("Firefox: checks name the browser and say no speech recognition",
+              "Browser: Firefox" in checks_txt and "no speech recognition at all" in checks_txt, checks_txt)
+        check("Firefox: Start blocked and explained",
+              p6.is_disabled("text=Start exam") and "not available in this browser (Firefox)" in p6.inner_text(".start-row"), p6.inner_text(".start-row"))
+        check("Firefox: Speech test disabled with a reason",
+              p6.is_disabled("text=Speech test") and "no speech recognition" in p6.inner_text(".speech-msg"))
+        c6.close()
+
+        print("No microphone")
+        NO_MIC = """
+          navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
+        """
+        c7, p7 = speech_ctx(NO_MIC)
+        p7.click("text=Mic test")
+        p7.wait_for_function("document.querySelector('.setup').innerText.includes('No microphone found')", timeout=5000)
+        check("no mic: Mic test says no microphone found", "No microphone found" in p7.inner_text(".setup"))
+        p7.click("text=Start exam")
+        try:
+            p7.wait_for_selector(".mic-issue", timeout=5000)
+            mic_banner = "No microphone found" in p7.inner_text(".mic-issue")
+        except Exception:
+            mic_banner = False
+        check("no mic: exam shows a teacher banner", mic_banner)
+        end = time.time() + 5
+        while time.time() < end and "माइक नहीं मिला" not in " ".join(p7.evaluate("window.__spoken")):
+            time.sleep(0.05)
+        check("no mic: exam tells her in Hindi", "माइक नहीं मिला" in " ".join(p7.evaluate("window.__spoken")))
+        c7.close()
         browser.close()
 
     print(f"\n{passed} passed, {len(failed)} failed")
