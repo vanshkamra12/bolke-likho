@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { stopSpeaking } from "../lib/voice";
+import { onVoiceProblem, stopSpeaking } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
 
@@ -37,6 +37,8 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const spokenRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [voiceIssue, setVoiceIssue] = useState(false);
+  useEffect(() => onVoiceProblem(setVoiceIssue), []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
@@ -191,6 +193,12 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </span>
         </div>
       </header>
+
+      {voiceIssue && (
+        <div className="banner voice-issue" role="alert">
+          Teacher: the app's voice is not playing on this laptop. Check the volume and sound output, and that this tab is not muted. · आवाज़ नहीं आ रही
+        </div>
+      )}
 
       {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
 

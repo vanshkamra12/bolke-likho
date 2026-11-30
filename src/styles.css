@@ -178,6 +178,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .banner.ready { display: flex; flex-direction: column; gap: 6px; padding: 28px 24px; }
 .banner-hi { font-size: 40px; }
 .banner-en { font-size: 20px; font-weight: 600; font-family: var(--sans); }
+.banner.voice-issue { background: #ffd8d8; color: #5c0000; font-size: 22px; text-align: left; }
 
 .status-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; min-height: 64px; }
 .mic {

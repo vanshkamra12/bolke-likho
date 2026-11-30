@@ -16,7 +16,8 @@ A few things that trip people up:
 
 - Use `localhost`. Browsers only allow the microphone on `localhost` or `https://`, so `http://192.168.x.x:3000` will not work.
 - Firefox and Safari don't offer Hindi speech recognition. Brave, Opera and plain Chromium expose the API, but it fails. The setup screen names your browser and warns you if it isn't Chrome or Edge.
-- Before handing the laptop over, press **Speech test (5 s)** on the setup screen and say a Hindi sentence. It shows exactly what Chrome heard.
+- Before handing the laptop over, press **Voice test** on the setup screen to confirm the app's Hindi voice actually plays on that laptop, then **Speech test (5 s)** and say a Hindi sentence. It shows exactly what Chrome heard.
+- If a voice is installed but never starts (a stuck speech engine, a muted or broken network voice), the app tries the next Hindi voice, then the browser default, and shows the teacher a warning on the exam screen.
 
 Without Docker: `npm ci && npm run build && npm start`, then open the same address.
 
@@ -124,7 +125,7 @@ npm run e2e     # end-to-end run in real Chrome; needs the app running and Pytho
 python3 e2e/demo_shots.py   # clean demo screenshots, same fakes as the e2e run
 ```
 
-There are 57 unit tests and 99 end-to-end checks.
+There are 57 unit tests and 103 end-to-end checks.
 
 The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss mid-hold, submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
 

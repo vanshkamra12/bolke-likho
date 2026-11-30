@@ -54,6 +54,8 @@ Object.defineProperty(window, "speechSynthesis", { value: {
   speak(u) {
     if (u.text.trim()) window.__spoken.push(u.text);
     this._cur = u;
+    if (window.__brokenVoice) return; // a voice that never starts (stuck engine, muted network voice)
+    setTimeout(() => u.onstart && u.onstart(), 1);
     u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
   },
   cancel() { const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
@@ -183,6 +185,9 @@ def main():
         page.click("text=Speech test")
         page.wait_for_selector("text=Heard:", timeout=9000)
         check("speech test shows what was heard", "नमस्ते यह एक परीक्षण है" in page.inner_text(".speech-msg"))
+        page.click("text=Voice test")
+        page.wait_for_function("document.querySelector('.setup').innerText.includes('Voice started')", timeout=8000)
+        check("voice test confirms the voice started", "Voice started" in page.inner_text(".setup"))
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
@@ -328,6 +333,20 @@ def main():
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
         page.screenshot(path=f"{ART}/3-exam-running.png")
+
+        print("Voice that never starts")
+        page.evaluate("window.__brokenVoice = true")
+        hold("Control", "कितना समय बचा है")
+        try:
+            page.wait_for_selector(".voice-issue", timeout=10000)
+            banner = True
+        except Exception:
+            banner = False
+        check("silent voice shows a warning for the teacher", banner)
+        page.evaluate("window.__brokenVoice = false")
+        command("कितना समय बचा है", "बचे हैं")
+        time.sleep(0.5)
+        check("warning clears once the voice plays again", page.locator(".voice-issue").count() == 0)
 
         print("Reload and resume")
         page.reload()

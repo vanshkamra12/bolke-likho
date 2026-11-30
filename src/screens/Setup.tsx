@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { EngineKind, ExamConfig } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
 import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
-import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
+import { beepListen, hasHindiVoice, loadVoices, speak, testVoice, unlockAudio } from "../lib/voice";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -37,6 +37,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [baseline, setBaseline] = useState<number | undefined>();
   const [speechMsg, setSpeechMsg] = useState("");
   const [speechBusy, setSpeechBusy] = useState(false);
+  const [voiceMsg, setVoiceMsg] = useState("");
+  const [voiceBusy, setVoiceBusy] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -79,6 +81,21 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     setMicLevel(`Average room level ${level.toFixed(3)} (noisy above 0.050)`);
     setMicMsg(loud ? "Room is noisy: bring the mic closer or move somewhere quieter." : "Room is quiet.");
     await speak(loud ? "माइक ठीक है, पर शोर ज़्यादा है।" : "माइक ठीक है।");
+  };
+
+  // Does the app's voice actually play on this laptop? "Hindi voice ✓" only means one is installed.
+  const voiceTest = async () => {
+    unlockAudio();
+    beepListen(); // if the beep is heard but not the voice, the problem is the voice, not the speakers
+    setVoiceBusy(true);
+    setVoiceMsg("Playing a beep, then a Hindi sentence…");
+    const r = await testVoice();
+    setVoiceBusy(false);
+    setVoiceMsg(
+      r.ok
+        ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted.`
+        : "No voice started on this laptop. Check the volume and output device, make sure this Chrome tab isn't muted (right-click the tab), then reload the page and try again.",
+    );
   };
 
   // Real-voice check before handing over: say one Hindi sentence, see what Chrome heard.
@@ -210,8 +227,16 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
           </section>
 
           <section className="card step" aria-labelledby="step3">
-            <StepHead n={3} id="step3" title="Microphone and speech engine" sub="Run both tests in the room where the exam will happen." />
+            <StepHead n={3} id="step3" title="Sound, microphone and speech engine" sub="Run all three tests on the laptop and in the room the exam will use." />
             <div className="tests">
+              <div className="test">
+                <button type="button" className="secondary" onClick={voiceTest} disabled={voiceBusy}>
+                  Voice test
+                </button>
+                <span className={`test-out ${voiceMsg ? "" : "idle"}`} role="status">
+                  {voiceMsg || "Plays a beep and a Hindi sentence, to check the student will hear the app."}
+                </span>
+              </div>
               <div className="test">
                 <button type="button" className="secondary" onClick={micTest}>
                   Mic test (3 s)
