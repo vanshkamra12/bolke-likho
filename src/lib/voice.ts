@@ -57,6 +57,10 @@ export function currentVoiceName(): string {
   return v ? `${v.name} (${v.lang})` : "browser default for Hindi";
 }
 
+// What the last voice attempt did, shown by the setup screen's Voice test so a
+// teacher can tell "no Hindi voice" from "voice blocked" from "muted".
+let lastVoiceError = "";
+
 // Set when speech was asked for but never started on any voice (muted output,
 // a broken network voice). The exam screen shows a warning for the teacher.
 let voiceProblem = false;
@@ -138,14 +142,17 @@ function speakOne(part: string, rate: number): Promise<void> {
           live.delete(u);
           current = null;
           speechSynthesis.cancel(); // clears a stuck queue before the retry
-          play(triesLeft - 1);
+          // Chrome drops a speak() issued right after cancel(); give it a moment.
+          setTimeout(() => {
+            if (!settled) play(triesLeft - 1);
+          }, 300);
         } else {
           setVoiceProblem(true);
           finish();
         }
       };
-      u.onstart = () => {
-        if (current !== u) return;
+      const markStarted = () => {
+        if (current !== u || started) return;
         started = true;
         setVoiceProblem(false);
         // Safety net once it is playing: never hang if Chrome drops the 'end' event.
@@ -158,18 +165,31 @@ function speakOne(part: string, rate: number): Promise<void> {
         };
         timer = setTimeout(guard, 2000 + part.length * 120);
       };
+      u.onstart = markStarted;
       u.onend = () => {
-        if (current === u) finish();
+        // Some Chrome builds never send 'start' but do send 'end' after speaking.
+        if (current === u) {
+          setVoiceProblem(false);
+          finish();
+        }
       };
       u.onerror = (e: SpeechSynthesisErrorEvent) => {
         if (current !== u) return;
         // 'interrupted'/'canceled' come from our own cancel(): not the voice's fault.
+        if (e.error !== "interrupted" && e.error !== "canceled") lastVoiceError = e.error;
         if (!started && e.error !== "interrupted" && e.error !== "canceled") giveUpOnThisVoice();
         else finish();
       };
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!started) giveUpOnThisVoice();
+        if (started) return;
+        // No 'start' event, but Chrome says it is speaking: it is playing. Some
+        // Chrome builds skip the event; cutting the voice off here would be wrong.
+        if (speechSynthesis.speaking) markStarted();
+        else {
+          lastVoiceError = lastVoiceError || "no-start";
+          giveUpOnThisVoice();
+        }
       }, START_TIMEOUT_MS);
       // After the tab was hidden Chrome can leave synthesis paused; speak() then queues silently.
       if (speechSynthesis.paused) speechSynthesis.resume();
@@ -183,12 +203,18 @@ function speakOne(part: string, rate: number): Promise<void> {
  * Speak a short Hindi sentence and report whether a voice actually started.
  * Used by the setup screen's voice test.
  */
-export async function testVoice(): Promise<{ ok: boolean; voice: string }> {
-  if (!ttsSupported()) return { ok: false, voice: "none" };
+export async function testVoice(): Promise<{ ok: boolean; voice: string; detail: string }> {
+  if (!ttsSupported()) return { ok: false, voice: "none", detail: "This browser has no speech synthesis." };
   await loadVoices();
   stopSpeaking();
+  lastVoiceError = "";
+  candidateIndex = 0; // a fresh test tries every voice again
   await speak("नमस्ते। आवाज़ ठीक है।");
-  return { ok: !voiceProblem, voice: currentVoiceName() };
+  const all = speechSynthesis.getVoices();
+  const hindi = all.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("hi"));
+  const names = hindi.map((v) => `${v.name}${v.localService ? "" : " (online)"}`).join(", ") || "none";
+  const detail = `Voices on this computer: ${all.length}; Hindi: ${names}.${lastVoiceError ? ` Last error: ${lastVoiceError}.` : ""}`;
+  return { ok: !voiceProblem, voice: currentVoiceName(), detail };
 }
 
 /**
@@ -262,9 +288,12 @@ export function unlockAudio() {
   try {
     ctx = ctx ?? new AudioContext();
     if (ctx.state === "suspended") void ctx.resume();
-    // No "silent utterance" trick here: on some Chrome voices an empty utterance
-    // never ends and blocks every reply queued after it. Chrome only needs the
-    // page to have had a click or key press, which this call always follows.
+    if (ttsSupported()) {
+      // A silent utterance inside the click/key press unlocks speech in Chrome.
+      const u = new SpeechSynthesisUtterance(" ");
+      u.volume = 0;
+      speechSynthesis.speak(u);
+    }
   } catch {
     /* ignore */
   }

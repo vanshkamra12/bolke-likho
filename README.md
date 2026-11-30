@@ -125,7 +125,7 @@ npm run e2e     # end-to-end run in real Chrome; needs the app running and Pytho
 python3 e2e/demo_shots.py   # clean demo screenshots, same fakes as the e2e run
 ```
 
-There are 57 unit tests and 103 end-to-end checks.
+There are 57 unit tests and 104 end-to-end checks.
 
 The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss mid-hold, submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
 

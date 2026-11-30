@@ -55,6 +55,12 @@ Object.defineProperty(window, "speechSynthesis", { value: {
     if (u.text.trim()) window.__spoken.push(u.text);
     this._cur = u;
     if (window.__brokenVoice) return; // a voice that never starts (stuck engine, muted network voice)
+    if (window.__noStartEvent) {
+      // A Chrome build that plays the voice but never sends 'start'.
+      this.speaking = true;
+      u._t = setTimeout(() => { this.speaking = false; u.onend && u.onend(); }, 3200);
+      return;
+    }
     setTimeout(() => u.onstart && u.onstart(), 1);
     u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
   },
@@ -347,6 +353,14 @@ def main():
         command("कितना समय बचा है", "बचे हैं")
         time.sleep(0.5)
         check("warning clears once the voice plays again", page.locator(".voice-issue").count() == 0)
+
+        # Voice plays but Chrome never sends 'start': must NOT be cut off or warned about.
+        page.evaluate("window.__noStartEvent = true; window.__spoken = []")
+        hold("Control", "कितना समय बचा है")
+        time.sleep(4.5)
+        once = sum(1 for t in page.evaluate("window.__spoken") if "बचे हैं" in t) == 1
+        check("voice without a 'start' event is not retried or warned about", once and page.locator(".voice-issue").count() == 0, spoken())
+        page.evaluate("window.__noStartEvent = false")
 
         print("Reload and resume")
         page.reload()

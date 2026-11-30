@@ -93,8 +93,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     setVoiceBusy(false);
     setVoiceMsg(
       r.ok
-        ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted.`
-        : "No voice started on this laptop. Check the volume and output device, make sure this Chrome tab isn't muted (right-click the tab), then reload the page and try again.",
+        ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted. ${r.detail}`
+        : `No Hindi voice played on this computer, although the beep did. Usually this computer has no working Hindi voice: on Windows add one in Settings > Time & language > Speech > Add voices > Hindi, then restart Chrome. ${r.detail}`,
     );
   };
 
