@@ -15,31 +15,8 @@ Open http://localhost:3000 in Google Chrome (Microsoft Edge also works) and allo
 A few things that trip people up:
 
 - Use `localhost`. Browsers only allow the microphone on `localhost` or `https://`, so `http://192.168.x.x:3000` will not work.
-- Speech recognition works in Chrome and Edge. Other browsers are covered in [Browser and device support](#browser-and-device-support). The setup screen names your browser and tells you what to do if it can't recognise speech.
-- Before handing the laptop over, press **Voice test** on the setup screen. It plays a Hindi sentence and says which voice it used (this computer's Hindi voice or the built-in one). Then press **Speech test (5 s)** and say a Hindi sentence. It shows exactly what the browser heard.
-
-### Reading voice
-
-The app always reads Hindi with a Hindi voice, even on a computer that has none installed. The teacher picks one of three settings under **Reading voice** on the setup screen. The choice is remembered on that computer.
-
-| Setting | What it does |
-|---|---|
-| Automatic (default) | Uses the computer's own Hindi voice (for example Lekha on a Mac) if there is one and it actually starts. Otherwise uses the built-in voice. If the computer's voice stops working during the exam, it switches to the built-in voice from then on. |
-| Built-in Hindi voice | Always uses the built-in voice, so it sounds the same on every computer. |
-| This computer's Hindi voice | Only the computer's own voice. If it has none, the teacher sees a warning. |
-
-The built-in voice is eSpeak NG compiled to WebAssembly. It is about 1.7 MB, served by the app itself (`public/tts/`), loaded only when it is needed, and works offline. It sounds more robotic than a system voice like Lekha, but it is clear. The app never reads Hindi with an English voice, because an English voice reads Devanagari as silence or as stray numbers and punctuation.
-
-### Browser and device support
-
-| Browser or device | Reading aloud | Speech recognition |
-|---|---|---|
-| Google Chrome, Microsoft Edge (Windows, macOS, Linux, ChromeOS) | Yes | Yes |
-| Safari | Yes | Partly. It may work: run **Speech test** before the exam |
-| Dia, Arc, Brave, Opera, Vivaldi, plain Chromium, Firefox | Yes | No. The app says so and asks you to open the page in Chrome or Edge |
-| Phones and tablets | Yes | Chrome for Android. Two large touch buttons replace the keys |
-
-With the default Chrome engine, **Start exam** stays disabled in a browser that can't recognise speech, unless a Speech test on that screen succeeded. Choosing the Sarvam engine removes this check, because Sarvam does the recognition on the server. A blocked or missing microphone gets a message that says what to fix. If recognition fails during the exam (no network, no speech service), the student hears it once and the teacher sees a banner on the exam screen.
+- Firefox and Safari don't offer Hindi speech recognition. Brave, Opera and plain Chromium expose the API, but it fails. The setup screen names your browser and warns you if it isn't Chrome or Edge.
+- Before handing the laptop over, press **Speech test (5 s)** on the setup screen and say a Hindi sentence. It shows exactly what Chrome heard.
 
 Without Docker: `npm ci && npm run build && npm start`, then open the same address.
 
@@ -74,7 +51,7 @@ There are 14 commands, plus "हाँ" and "नहीं" to answer the app's q
 | मदद | help | Lists the keys and commands |
 | उत्तर जमा करो | submit answers | Says which questions are answered or blank, then waits for "हाँ जमा करो" |
 
-English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph. Press `Space` or `Ctrl` to interrupt the voice.
+English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph. `Esc` stops the app talking.
 
 ## How it handles real speech
 
@@ -96,19 +73,15 @@ Command matching treats common sound swaps as the same: ण/न, श/ष/स, �
 
 ### Wrong key, slips and stuck keys
 
-If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A hold also ends by itself after 60 seconds, and pressing the key again after a release the browser never saw starts a fresh hold, so a lost key release can never leave the microphone open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
 
 ### Thinking pauses
 
-She can keep `Space` held while she thinks, for up to 60 seconds per hold. Chrome's recogniser stops after a silence; the app restarts it while the key is down and keeps every word.
-
-### Every keyboard, browser and touch screen
-
-The keys behave the same on Windows, macOS, Linux and ChromeOS, in Chrome, Edge, Safari, Firefox and other Chromium browsers. Either `Ctrl` key works, and Space is recognised by its key code or by the character it types, so unusual keyboard layouts work. While a Hindi input method is composing a word, Space belongs to it and the app ignores it. `Cmd+Space` and `Alt+Space` are left to the system. Space never scrolls the page or presses a button on the exam screen. On a phone or tablet (a touch screen with no keyboard), two large buttons, "Hold to answer · उत्तर" and "Hold for command · आदेश", work like the two keys.
+She can keep `Space` held while she thinks. Chrome's recogniser stops after a silence or about a minute; the app restarts it while the key is down and keeps every word.
 
 ### Interrupting
 
-Press `Space` or `Ctrl` to interrupt the voice: either key cuts off what the app is saying straight away. The app never listens while it is talking.
+Any key press cuts off what the app is saying. The app never listens while it is talking.
 
 ### When things fail
 
@@ -128,8 +101,7 @@ Browser (React + TypeScript, built with Vite)
  ├─ src/lib/commands.ts  accent-tolerant command matching
  ├─ src/lib/flags.ts     doubtful-word detection
  ├─ src/lib/text.ts      normalising, numbers, spoken punctuation, spelling
- ├─ src/lib/voice.ts     Hindi speech queue and beeps; picks the system or built-in voice
- ├─ src/lib/tts-builtin.ts  built-in Hindi voice (eSpeak NG, WebAssembly, public/tts/)
+ ├─ src/lib/voice.ts     Hindi speech queue and beeps
  └─ src/lib/storage.ts   exam state in localStorage, audio clips in IndexedDB
 
 Node server (server/server.mjs, no dependencies)
@@ -152,26 +124,22 @@ npm run e2e     # end-to-end run in real Chrome; needs the app running and Pytho
 python3 e2e/demo_shots.py   # clean demo screenshots, same fakes as the e2e run
 ```
 
-There are 68 unit tests and 157 end-to-end checks.
+There are 57 unit tests and 99 end-to-end checks.
 
-The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard and touch buttons, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss mid-hold, stuck holds, submit and the answer script. It also checks the built-in voice producing audio on a computer with only English voices, and the messages for Dia, Brave, Firefox and a missing microphone. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
+The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss mid-hold, submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
 
 ## Limitations
 
 This is a prototype, and these are the gaps we know about:
 
-- Speech recognition needs internet, because Chrome's recogniser runs on Google's servers. Reading aloud with the built-in voice works offline. An offline Hindi model (for example AI4Bharat IndicConformer) is the next step, and real exams need it.
+- It needs internet, because Chrome's recogniser runs on Google's servers. An offline Hindi model (for example AI4Bharat IndicConformer) is the next step, and real exams need it.
 - We have not yet measured recognition accuracy on regional accents and subject terms with blind students. That is planned for the pilot.
 - Maths, diagrams and exam lockdown are out of scope.
 - It is meant for practice papers and school or college internal tests. Board exams need separate approval.
 
 ## Licence
 
-The project's own code is MIT. See [LICENSE](LICENSE).
-
-### Third-party
-
-The built-in Hindi voice is [eSpeak NG](https://github.com/espeak-ng/espeak-ng), from the npm package [`@echogarden/espeak-ng-emscripten`](https://github.com/echogarden-project/espeak-ng-emscripten), licensed under **GPL-3.0**. `scripts/vendor-tts.mjs` copies it into `public/tts/` at build time, along with its licence text (`COPYING`), which is served next to it. The engine file is not modified. Only the Hindi and English data files are kept, and those are unmodified too.
+MIT. See [LICENSE](LICENSE).
 
 ## Team
 

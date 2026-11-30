@@ -5,4 +5,3 @@ e2e/artifacts
 *.log
 .DS_Store
 __pycache__
-public/tts

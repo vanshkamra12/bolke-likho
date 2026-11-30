@@ -2,27 +2,8 @@
 import { useEffect, useState } from "react";
 import type { EngineKind, ExamConfig } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
-import {
-  detectBrowser,
-  isFatalRecognitionError,
-  micErrorMessage,
-  Recorder,
-  recognitionErrorMessage,
-  WebSpeechEngine,
-  webSpeechSupported,
-  type BrowserInfo,
-} from "../lib/speech";
-import {
-  beepListen,
-  getVoiceMode,
-  hindiSpeechAvailable,
-  loadVoices,
-  setVoiceMode,
-  speak,
-  testVoice,
-  unlockAudio,
-  type VoiceMode,
-} from "../lib/voice";
+import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
+import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -35,7 +16,7 @@ photosynthesis=फोटोसिंथेसिस`;
 const MAX_MINUTES = 180;
 
 interface Checks {
-  browser: BrowserInfo;
+  browser: { name: string; supported: boolean };
   speech: boolean;
   secure: boolean;
   hindiVoice: boolean;
@@ -56,11 +37,6 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [baseline, setBaseline] = useState<number | undefined>();
   const [speechMsg, setSpeechMsg] = useState("");
   const [speechBusy, setSpeechBusy] = useState(false);
-  /** Result of the Speech test in this session: null = not run yet. */
-  const [speechOk, setSpeechOk] = useState<boolean | null>(null);
-  const [voiceMsg, setVoiceMsg] = useState("");
-  const [voiceBusy, setVoiceBusy] = useState(false);
-  const [voiceMode, setVoiceModeState] = useState<VoiceMode>(getVoiceMode);
 
   useEffect(() => {
     (async () => {
@@ -72,12 +48,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
       } catch {
         /* static hosting: no server, so no Sarvam */
       }
-      const browser = detectBrowser();
-      const speech = webSpeechSupported();
-      setChecks({ browser, speech, secure: window.isSecureContext, hindiVoice: await hindiSpeechAvailable(), sarvamKey });
-      // Web Speech cannot work here, but the server has a Sarvam key: Sarvam uses the
-      // recorded audio, so it works in any browser that can record.
-      if (sarvamKey && (!speech || browser.support === "no") && typeof MediaRecorder !== "undefined") setEngine("sarvam");
+      setChecks({ browser: detectBrowser(), speech: webSpeechSupported(), secure: window.isSecureContext, hindiVoice: hasHindiVoice(), sarvamKey });
     })();
   }, []);
 
@@ -97,8 +68,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     const rec = new Recorder();
     try {
       await rec.init();
-    } catch (e) {
-      setMicMsg(micErrorMessage(e));
+    } catch {
+      setMicMsg("Microphone is blocked. Click the lock icon in the address bar and allow the microphone.");
       return;
     }
     const level = await rec.measure(3000);
@@ -110,30 +81,6 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     await speak(loud ? "माइक ठीक है, पर शोर ज़्यादा है।" : "माइक ठीक है।");
   };
 
-  // Does the app's voice actually play on this laptop? "Hindi voice ✓" only means one is installed.
-  const changeVoiceMode = (m: VoiceMode) => {
-    setVoiceMode(m);
-    setVoiceModeState(m);
-    setVoiceMsg("");
-    void hindiSpeechAvailable().then((ok) => setChecks((c) => (c ? { ...c, hindiVoice: ok } : c)));
-  };
-
-  const voiceTest = async () => {
-    unlockAudio();
-    beepListen(); // if the beep is heard but not the voice, the problem is the voice, not the speakers
-    setVoiceBusy(true);
-    setVoiceMsg("Playing a beep, then a Hindi sentence…");
-    const r = await testVoice();
-    setVoiceBusy(false);
-    setVoiceMsg(
-      r.ok
-        ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted. ${r.detail}`
-        : voiceMode === "builtin"
-          ? `The built-in Hindi voice did not play. Reload the page and try again, or choose "Automatic". ${r.detail}`
-          : `No Hindi voice works on this computer (if you heard only punctuation or English numbers, an English voice was reading Hindi text). Choose "Automatic" or "Built-in Hindi voice" under Reading voice, or add a Hindi voice: Windows: Settings > Time & language > Speech > Add voices > Hindi (India). Mac: System Settings > Accessibility > Spoken Content > System voice > Manage Voices > Hindi (Lekha). Then quit and reopen Chrome. ${r.detail}`,
-    );
-  };
-
   // Real-voice check before handing over: say one Hindi sentence, see what Chrome heard.
   const speechTest = async () => {
     unlockAudio();
@@ -141,25 +88,20 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     const eng = new WebSpeechEngine();
     eng.onInterim = (t) => setSpeechMsg(`Hearing: ${t}`);
     setSpeechMsg("Starting…");
-    let heard;
-    try {
-      await eng.start();
-      setSpeechMsg("Listening for 5 seconds… say a Hindi sentence now.");
-      await new Promise((r) => setTimeout(r, 5000));
-      heard = await eng.stop();
-    } catch {
-      eng.abort();
-      heard = { text: "", confidence: 0, error: "unavailable" as const };
-    }
+    await eng.start();
+    setSpeechMsg("Listening for 5 seconds… say a Hindi sentence now.");
+    await new Promise((r) => setTimeout(r, 5000));
+    const heard = await eng.stop();
     setSpeechBusy(false);
     if (heard.text) {
-      setSpeechOk(true);
-      const conf = heard.confidence ? `confidence ${heard.confidence.toFixed(2)}` : "confidence not reported";
-      setSpeechMsg(`Heard: “${heard.text}” (${conf}). Speech recognition works in this browser.`);
+      const conf = heard.confidence ? ` (confidence ${heard.confidence.toFixed(2)})` : "";
+      setSpeechMsg(`Heard: “${heard.text}”${conf}`);
+    } else if (heard.error === "network") {
+      setSpeechMsg("Speech service unreachable (network). Check the internet connection; use Google Chrome or Edge.");
+    } else if (heard.error === "not-allowed") {
+      setSpeechMsg("Microphone or speech service blocked. Allow the microphone via the lock icon in the address bar.");
     } else {
-      // Silence proves nothing either way; only a real failure counts against the browser.
-      if (isFatalRecognitionError(heard.error)) setSpeechOk(false);
-      setSpeechMsg(recognitionErrorMessage(heard.error, checks?.browser));
+      setSpeechMsg("Nothing heard. Speak closer to the microphone and try again.");
     }
   };
 
@@ -179,33 +121,16 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     );
   };
 
-  // Web Speech: Chrome/Edge are trusted; Safari "may work"; Dia/Arc/Brave/Opera/
-  // other Chromium and Firefox are blocked unless a Speech test here succeeded.
-  const webspeech = engine === "webspeech";
-  const support = checks?.browser.support;
-  const browserOk = support === "yes" || speechOk === true;
-  const notHere = checks
-    ? `Speech recognition is not available in this browser (${checks.browser.name}). Open this page in Google Chrome or Microsoft Edge.${checks.sarvamKey ? " Or choose the Sarvam engine below." : ""}`
-    : "";
-  const blocked = checks && webspeech ? !checks.speech || (support === "no" && speechOk !== true) : false;
-  const speechHint = !checks || !webspeech
-    ? null
-    : blocked
-      ? checks.speech
-        ? `${notHere} (A successful Speech test in this browser also unlocks Start.)`
-        : notHere
-      : support === "maybe" && speechOk !== true
-        ? `${checks.browser.name} may or may not recognise Hindi: run the Speech test before starting. If it fails, open this page in Google Chrome or Microsoft Edge.`
-        : speechOk === false
-          ? `The last Speech test failed: ${speechMsg}`
-          : null;
-  const required = checks ? [browserOk || !webspeech, checks.speech || !webspeech, checks.secure, checks.hindiVoice] : [];
+  const blocked = checks ? !checks.speech && engine === "webspeech" : false;
+  const required = checks ? [checks.browser.supported, checks.speech, checks.secure, checks.hindiVoice] : [];
   const passed = required.filter(Boolean).length;
   const startHint = !questions.length
     ? "Add at least one question to the paper to start."
     : !minutesValid
       ? "Enter a time limit (1 to 180 minutes) to start."
-      : speechHint;
+      : blocked
+        ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
+        : null;
 
   return (
     <main className="setup">
@@ -285,24 +210,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
           </section>
 
           <section className="card step" aria-labelledby="step3">
-            <StepHead n={3} id="step3" title="Sound, microphone and speech engine" sub="Run all three tests on the laptop and in the room the exam will use." />
+            <StepHead n={3} id="step3" title="Microphone and speech engine" sub="Run both tests in the room where the exam will happen." />
             <div className="tests">
-              <div className="test">
-                <button type="button" className="secondary" onClick={voiceTest} disabled={voiceBusy}>
-                  Voice test
-                </button>
-                <span className={`test-out ${voiceMsg ? "" : "idle"}`} role="status">
-                  {voiceMsg || "Plays a beep and a Hindi sentence, to check the student will hear the app."}
-                </span>
-              </div>
-              <label className="engine">
-                Reading voice
-                <select value={voiceMode} onChange={(e) => changeVoiceMode(e.target.value as VoiceMode)}>
-                  <option value="auto">Automatic (recommended)</option>
-                  <option value="builtin">Built-in Hindi voice (same on every device)</option>
-                  <option value="system">This computer's Hindi voice</option>
-                </select>
-              </label>
               <div className="test">
                 <button type="button" className="secondary" onClick={micTest}>
                   Mic test (3 s)
@@ -316,15 +225,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   <button type="button" className="secondary" onClick={speechTest} disabled={speechBusy || !checks?.speech}>
                     Speech test (5 s)
                   </button>
-                  <span
-                    className={`test-out hint speech-msg ${speechMsg ? "" : "idle"}`}
-                    role="status"
-                    lang={/^(Heard|Hearing)/.test(speechMsg) ? "hi" : "en"}
-                  >
-                    {speechMsg ||
-                      (checks && !checks.speech
-                        ? "Not available: this browser has no speech recognition. Open this page in Google Chrome or Microsoft Edge."
-                        : "Say one Hindi sentence; the words the browser heard appear here.")}
+                  <span className={`test-out hint speech-msg ${speechMsg ? "" : "idle"}`} role="status" lang="hi">
+                    {speechMsg || <span lang="en">Say one Hindi sentence; the words Chrome heard appear here.</span>}
                   </span>
                 </div>
               )}
@@ -373,23 +275,13 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
             {checks ? (
               <div className="checks" aria-label="System checks">
                 <Check
-                  ok={browserOk || !webspeech}
-                  label={`Browser: ${checks.browser.name}${
-                    support === "yes" ? " (supported)" : speechOk ? " (Speech test passed)" : !webspeech ? " (Sarvam engine selected)" : support === "maybe" ? " (may work)" : ""
-                  }`}
-                  fix={
-                    support === "maybe"
-                      ? `${checks.browser.name} may work: run the Speech test. If it fails, open this page in Google Chrome or Microsoft Edge.`
-                      : `Speech recognition is not available in this browser — open this page in Google Chrome or Microsoft Edge.`
-                  }
+                  ok={checks.browser.supported}
+                  label={`Browser: ${checks.browser.name}`}
+                  fix="Hindi speech recognition works reliably only in Google Chrome or Microsoft Edge. Please open this page in one of them."
                 />
-                <Check
-                  ok={checks.speech || !webspeech}
-                  label="Speech recognition available"
-                  fix="This browser has no speech recognition at all (e.g. Firefox). Open this page in Google Chrome or Microsoft Edge on a laptop."
-                />
+                <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
                 <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
-                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No working Hindi voice: the built-in voice did not load and this computer has none. Reload the page, or add one (Windows: Settings > Time & language > Speech > Add voices > Hindi; Mac: Spoken Content > Manage Voices > Lekha), then reopen Chrome." />
+                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
                 <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
               </div>
             ) : (
@@ -414,8 +306,13 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   Hold and speak a command, e.g. <span lang="hi">“अगला प्रश्न”</span>.
                 </dd>
               </div>
+              <div>
+                <dt>
+                  <kbd>Esc</kbd>
+                </dt>
+                <dd>Stop the voice that is reading aloud.</dd>
+              </div>
             </dl>
-            <p className="hint">Press Space or Ctrl to interrupt the voice. On a phone or tablet, two large hold buttons replace the keys.</p>
             <p className="hint">She hears a short confirmation after each answer and can ask for it to be read back. A doubtful word changes only if she confirms it.</p>
           </section>
         </aside>

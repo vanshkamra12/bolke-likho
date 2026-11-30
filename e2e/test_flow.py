@@ -54,14 +54,6 @@ Object.defineProperty(window, "speechSynthesis", { value: {
   speak(u) {
     if (u.text.trim()) window.__spoken.push(u.text);
     this._cur = u;
-    if (window.__brokenVoice) return; // a voice that never starts (stuck engine, muted network voice)
-    if (window.__noStartEvent) {
-      // A Chrome build that plays the voice but never sends 'start'.
-      this.speaking = true;
-      u._t = setTimeout(() => { this.speaking = false; u.onend && u.onend(); }, 3200);
-      return;
-    }
-    setTimeout(() => u.onstart && u.onstart(), 1);
     u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
   },
   cancel() { const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
@@ -112,14 +104,6 @@ def check_server():
         status, ctype, cache, _ = get(script.group(1).decode())
         check("hashed JS asset: right MIME, cached forever", status == 200 and "javascript" in ctype and "immutable" in cache, ctype)
     check("missing asset -> 404, not the HTML page", get("/assets/missing-0000.js")[0] == 404)
-    # Built-in Hindi voice, vendored into dist/tts/ by the prebuild step.
-    tts = {"/tts/espeak-ng.js": "javascript", "/tts/hi-data.bin": "application/octet-stream",
-           "/tts/hi-data.json": "application/json", "/tts/COPYING": "text/plain", "/tts/README.txt": "text/plain"}
-    for path, want in tts.items():
-        status, ctype, _, body = get(path)
-        check(f"{path}: 200, {want}, not the HTML page",
-              status == 200 and want in ctype and len(body) > 100 and not body.lstrip().startswith(b"<!"), (status, ctype, len(body)))
-    check("missing /tts/ file -> 404", get("/tts/espeak-ng.wasm")[0] == 404)
     check("path escaping dist/ -> 403", get("/..%2Fdist-old%2Fx")[0] == 403 and get("/..%2Fpackage.json")[0] == 403)
     check("malformed URL encoding -> 400", get("/%E0%A4")[0] == 400)
 
@@ -199,11 +183,6 @@ def main():
         page.click("text=Speech test")
         page.wait_for_selector("text=Heard:", timeout=9000)
         check("speech test shows what was heard", "नमस्ते यह एक परीक्षण है" in page.inner_text(".speech-msg"))
-        page.click("text=Voice test")
-        page.wait_for_function("document.querySelector('.setup').innerText.includes('Voice started')", timeout=8000)
-        check("voice test confirms the voice started", "Voice started" in page.inner_text(".setup"))
-        keys_box = page.inner_text(".keys")
-        check("setup key box: Space and Ctrl, no Esc", "Space" in keys_box and "Ctrl" in keys_box and "Esc" not in keys_box, keys_box)
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
@@ -273,8 +252,6 @@ def main():
 
         page.evaluate("window.__speechError = 'network'")
         dictate("", "इंटरनेट गया, आपकी आवाज़ सुरक्षित है")
-        check("network error in Chrome: teacher banner says check the internet",
-              page.locator(".recognition-issue").count() == 1 and "internet" in page.inner_text(".recognition-issue"))
         page.evaluate("window.__speechError = null")
         command("इसे हटाओ", "हटा दिया")
 
@@ -327,75 +304,6 @@ def main():
             command("इसे हटाओ", "हटा दिया: लंबे उत्तर")
 
         check("command legend visible for the teacher", "शब्द जाँचो" in page.inner_text(".legend"))
-        check("legend has no Esc key", "Esc" not in page.inner_text(".legend"), page.inner_text(".legend-keys"))
-        check("no touch hold buttons on a desktop", not page.is_visible(".touch-holds"))
-
-        # Esc is no longer a key: it must not silence the app.
-        page.evaluate("window.__slowSpeech = true")
-        command("मदद", "उत्तर बोलने के लिए")
-        # Count speechSynthesis.cancel() calls made by the Esc key handlers alone
-        # (dispatchEvent runs every listener synchronously).
-        cancels = page.evaluate("""() => {
-          let n = 0; const c = speechSynthesis.cancel;
-          speechSynthesis.cancel = function () { n++; return c.call(this); };
-          for (const type of ["keydown", "keyup"])
-            window.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
-          speechSynthesis.cancel = c;
-          return n;
-        }""")
-        check("Esc does not silence the voice", cancels == 0, cancels)
-        page.evaluate("window.__slowSpeech = false")
-        command("कितना समय बचा है", "बचे हैं")  # Ctrl still interrupts
-
-        def key_event(kind, init):
-            page.evaluate("([k, i]) => window.dispatchEvent(new KeyboardEvent(k, Object.assign({bubbles: true, cancelable: true}, i)))", [kind, init])
-
-        # A layout / browser that reports Space only as key " " (no code).
-        page.evaluate("window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "बिना कोड वाला स्पेस")
-        key_event("keydown", {"key": " "})
-        time.sleep(0.65)
-        key_event("keyup", {"key": " "})
-        check('Space reported as key " " without code dictates', wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
-        command("इसे हटाओ", "हटा दिया: बिना कोड")
-
-        # An IME composing (Space picks a word): must not start a hold.
-        page.evaluate("window.__spoken = []")
-        key_event("keydown", {"key": " ", "code": "Space", "isComposing": True})
-        key_event("keydown", {"key": "Process", "code": "Space", "keyCode": 229})
-        time.sleep(0.3)
-        mic = page.inner_text(".mic")
-        key_event("keyup", {"key": " ", "code": "Space", "isComposing": True})
-        time.sleep(0.5)
-        check("IME composition keydown is ignored", "सुन रहा है" not in mic and spoken() == "", mic + " | " + spoken())
-
-        # A lost keyup (the OS kept it): the hold ends by itself, keeping the words.
-        page.evaluate("window.__bolkeMaxHoldMs = 1500; window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "अटकी हुई कुंजी")
-        page.keyboard.down(" ")
-        listening = "सुन रहा है" in page.inner_text(".mic")
-        ok = wait_spoken("प्रश्न 1 में लिख लिया", timeout=4)
-        check("stuck hold ends after the safety timeout", listening and ok, spoken())
-        check("not listening after the safety timeout", "सुन रहा है" not in page.inner_text(".mic"))
-        page.keyboard.up(" ")
-        page.evaluate("delete window.__bolkeMaxHoldMs")
-        command("इसे हटाओ", "हटा दिया: अटकी हुई")
-
-        # A fresh press of the held key whose keyup was lost: old hold ends, new one starts.
-        page.evaluate("window.__spoken = []")
-        page.evaluate("window.__queue.push('खोई हुई पहली', 'नई दूसरी')")
-        key_event("keydown", {"key": " ", "code": "Space"})
-        time.sleep(0.6)
-        key_event("keydown", {"key": " ", "code": "Space"})
-        time.sleep(0.8)
-        key_event("keyup", {"key": " ", "code": "Space"})
-        end = time.time() + 6
-        while time.time() < end and "नई दूसरी" not in page.inner_text(".answer"):
-            time.sleep(0.1)
-        ans = page.inner_text(".answer")
-        check("re-press after a lost keyup keeps both holds", "खोई हुई पहली" in ans and "नई दूसरी" in ans, ans)
-        command("इसे हटाओ", "हटा दिया: नई दूसरी")
-        command("इसे हटाओ", "हटा दिया: खोई हुई")
         command("कितना समय बचा है", "सेकंड बचे हैं")
         command("आखिरी लाइन सुनाओ", "यह 1857 में होता है")
         command("दोहराओ", "यह 1857 में होता है")
@@ -420,32 +328,6 @@ def main():
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
         page.screenshot(path=f"{ART}/3-exam-running.png")
-
-        # Voice plays but Chrome never sends 'start': must NOT be cut off or warned about.
-        page.evaluate("window.__noStartEvent = true; window.__spoken = []")
-        hold("Control", "कितना समय बचा है")
-        time.sleep(4.5)
-        once = sum(1 for t in page.evaluate("window.__spoken") if "बचे हैं" in t) == 1
-        check("voice without a 'start' event is not retried or warned about", once and page.locator(".voice-issue").count() == 0, spoken())
-        page.evaluate("window.__noStartEvent = false")
-
-        print("Voice that never starts (Automatic voice mode)")
-        # The computer's Hindi voice never starts: the built-in Hindi voice takes over.
-        page.evaluate("window.__brokenVoice = true")
-        before = page.evaluate("window.__builtinTts.buffers")
-        hold("Control", "कितना समय बचा है")
-        end = time.time() + 12
-        while time.time() < end and page.evaluate("window.__builtinTts.buffers") == before:
-            time.sleep(0.1)
-        check("voice that never starts: built-in Hindi voice takes over", page.evaluate("window.__builtinTts.buffers") > before,
-              page.evaluate("window.__builtinTts"))
-        check("voice that never starts: no warning, since the built-in voice plays", page.locator(".voice-issue").count() == 0)
-        # A key press cuts the built-in voice off at once.
-        stops = page.evaluate("window.__builtinTts.stops")
-        hold("Control", "कितना समय बचा है", ms=100)
-        time.sleep(0.2)
-        check("key press stops the built-in voice", page.evaluate("window.__builtinTts.stops") > stops, page.evaluate("window.__builtinTts"))
-        page.evaluate("window.__brokenVoice = false")
 
         print("Reload and resume")
         page.reload()
@@ -492,225 +374,6 @@ def main():
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
         check("no JavaScript errors", not errors, "; ".join(errors))
-
-        print("Phone or tablet (touch, no keyboard)")
-        ctx3 = browser.new_context(viewport={"width": 412, "height": 900}, has_touch=True, is_mobile=True, permissions=["microphone"])
-        ctx3.add_init_script(FAKES)
-        p3 = ctx3.new_page()
-        p3.on("pageerror", lambda e: errors.append(str(e)))
-        p3.goto(BASE)
-        p3.wait_for_selector("text=Start exam")
-        p3.click("text=Start exam")
-        p3.wait_for_selector(".exam")
-        check("touch screen shows the two hold buttons", p3.is_visible("text=Hold to answer") and p3.is_visible("text=Hold for command"))
-        cdp = ctx3.new_cdp_session(p3)
-
-        def centre(sel):
-            p3.locator(sel).scroll_into_view_if_needed()
-            b = p3.locator(sel).bounding_box()
-            return {"x": b["x"] + b["width"] / 2, "y": b["y"] + b["height"] / 2}
-
-        def touch_hold(sel, text, ms=650):
-            pt = centre(sel)
-            p3.evaluate("t => { window.__spoken = []; window.__queue.push(t); }", text)
-            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(pt, id=1)]})
-            time.sleep(ms / 1000)
-            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-
-        def wait_p3(fragment, timeout=6.0):
-            end = time.time() + timeout
-            while time.time() < end:
-                if fragment in " ".join(p3.evaluate("window.__spoken")):
-                    return True
-                time.sleep(0.05)
-            return False
-
-        touch_hold(".touch-hold.command", "परीक्षा शुरू करो")
-        check("touch: hold for command starts the exam", wait_p3("3 प्रश्न, 10 मिनट"), p3.evaluate("window.__spoken"))
-        touch_hold(".touch-hold.dictate", "फ़ोन से लिखा उत्तर")
-        check("touch: hold to answer writes the answer", wait_p3("प्रश्न 1 में लिख लिया") and "फ़ोन से लिखा उत्तर" in p3.inner_text(".answer"),
-              p3.evaluate("window.__spoken"))
-        touch_hold(".touch-hold.command", "अगला प्रश्न", ms=200)
-        time.sleep(0.6)
-        check("touch: a tap under 0.4 s is ignored", p3.evaluate("window.__spoken") == [], p3.evaluate("window.__spoken"))
-        # Second button while the first is held: cancelled, and she is told why.
-        a, c = centre(".touch-hold.dictate"), centre(".touch-hold.command")
-        p3.evaluate("window.__spoken = []; window.__queue.push('दो बटन')")
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(a, id=1)]})
-        time.sleep(0.5)
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(a, id=1), dict(c, id=2)]})
-        time.sleep(0.2)
-        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
-        check("touch: both buttons at once cancels", wait_p3("एक बार में एक ही बटन") and "दो बटन" not in p3.inner_text(".answer"),
-              p3.evaluate("window.__spoken"))
-        p3.screenshot(path=f"{ART}/6-touch.png")
-        ctx3.close()
-
-        print("Computer with only an English voice: built-in Hindi voice")
-        ctx2 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
-        ctx2.add_init_script(FAKES)
-        # Only an English voice: Chrome would read Hindi text as punctuation and digits.
-        ctx2.add_init_script("""
-          const en = { lang: "en-US", name: "Fake English", localService: true, voiceURI: "en", default: true };
-          window.speechSynthesis.getVoices = () => [en];
-        """)
-        p2 = ctx2.new_page()
-        p2.on("pageerror", lambda e: errors.append(str(e)))
-        p2.goto(BASE)
-        p2.wait_for_selector("text=Start exam")
-        p2.wait_for_selector(".check.ok:has-text('Hindi voice for reading aloud')", timeout=10000)
-        check("English-only computer: Hindi voice check passes (built-in voice)", True)
-        p2.click("text=Voice test")
-        p2.wait_for_function("document.querySelector('.setup').innerText.includes('Voice started')", timeout=15000)
-        check("English-only computer: voice test uses the built-in Hindi voice", "Voice started: Built-in Hindi voice" in p2.inner_text(".setup"),
-              p2.inner_text(".test-out"))
-        stats = p2.evaluate("window.__builtinTts")
-        check("built-in voice played real audio (non-silent, > 1 s)", stats["buffers"] > 0 and stats["seconds"] > 1 and stats["peak"] > 0.05, stats)
-        check("Hindi text is never given to the English voice", p2.evaluate("window.__spoken") == [], p2.evaluate("window.__spoken"))
-        before = stats["buffers"]
-        p2.click("text=Start exam")
-        p2.wait_for_selector(".exam")
-        end = time.time() + 10
-        while time.time() < end and p2.evaluate("window.__builtinTts.buffers") == before:
-            time.sleep(0.1)
-        check("English-only computer: the exam greeting is spoken by the built-in voice", p2.evaluate("window.__builtinTts.buffers") > before)
-        time.sleep(1)
-        check("English-only computer: no 'no Hindi voice' warning", p2.locator(".voice-issue").count() == 0, p2.inner_text(".exam"))
-        stops = p2.evaluate("window.__builtinTts.stops")
-        p2.keyboard.down("Control")
-        time.sleep(0.15)
-        p2.keyboard.up("Control")
-        time.sleep(0.2)
-        check("English-only computer: a key press stops the built-in voice", p2.evaluate("window.__builtinTts.stops") > stops, p2.evaluate("window.__builtinTts"))
-        ctx2.close()
-
-        print("Reading voice: this computer's voice only")
-        ctx4 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
-        ctx4.add_init_script(FAKES)
-        ctx4.add_init_script("localStorage.setItem('bolke-likho:voice-mode', 'system'); window.__brokenVoice = true;")
-        p4 = ctx4.new_page()
-        p4.on("pageerror", lambda e: errors.append(str(e)))
-        p4.goto(BASE)
-        p4.wait_for_selector("text=Start exam")
-        check("Reading voice select remembers the choice", p4.input_value("select:has(option[value=system])") == "system")
-        p4.click("text=Start exam")
-        try:
-            p4.wait_for_selector(".voice-issue", timeout=12000)
-            banner = True
-        except Exception:
-            banner = False
-        check("system voice mode: a voice that never starts warns the teacher", banner)
-        check("system voice mode: the built-in voice is not used", p4.evaluate("window.__builtinTts.buffers") == 0)
-        ctx4.close()
-
-        # ---- Browsers where speech recognition does not work ----------------------
-        def speech_ctx(*scripts):
-            c = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
-            c.add_init_script(FAKES)
-            for sc in scripts:
-                c.add_init_script(sc)
-            pg = c.new_page()
-            pg.on("pageerror", lambda e: errors.append(str(e)))
-            pg.goto(BASE)
-            pg.wait_for_selector("text=Start exam")
-            pg.wait_for_selector(".checks")
-            return c, pg
-
-        print("Dia / Brave (Chromium without a speech service)")
-        DIA = """
-          Object.defineProperty(Navigator.prototype, "userAgentData", { configurable: true, get: () => ({
-            brands: [{ brand: "Not.A/Brand", version: "24" }, { brand: "Chromium", version: "158" }], mobile: false, platform: "macOS" }) });
-          Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true,
-            get: () => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36" });
-          window.__speechError = "network";
-        """
-        c5, p5 = speech_ctx(DIA)
-        checks_txt = p5.inner_text(".checks")
-        check("Dia: browser check says open in Chrome or Edge",
-              "not available in this browser" in checks_txt and "Google Chrome or Microsoft Edge" in checks_txt, checks_txt)
-        check("Dia: Start blocked with the same hint",
-              p5.is_disabled("text=Start exam") and "not available in this browser" in p5.inner_text(".start-row"), p5.inner_text(".start-row"))
-        p5.click("text=Speech test")
-        p5.wait_for_function("document.querySelector('.speech-msg').innerText.includes('network')", timeout=9000)
-        msg = p5.inner_text(".speech-msg")
-        check("Dia: speech test explains the network error and the fix", "not available in this browser" in msg and "Chrome" in msg, msg)
-        check("Dia: Start still blocked after a failed speech test", p5.is_disabled("text=Start exam"))
-        # If recognition really works here, a successful Speech test unlocks Start.
-        p5.evaluate("t => window.__queue.push(t)", "नमस्ते")
-        p5.click("text=Speech test")
-        p5.wait_for_selector("text=Heard:", timeout=9000)
-        check("Dia: a successful speech test unlocks Start", p5.is_enabled("text=Start exam"))
-        p5.click("text=Start exam")
-        p5.wait_for_selector(".exam")
-        time.sleep(0.5)
-        p5.evaluate("window.__spoken = []")
-        p5.keyboard.down("Control"); time.sleep(0.65); p5.keyboard.up("Control")
-        end = time.time() + 6
-        while time.time() < end and "इस ब्राउज़र में आवाज़ पहचानना" not in " ".join(p5.evaluate("window.__spoken")):
-            time.sleep(0.05)
-        said = " ".join(p5.evaluate("window.__spoken"))
-        check("Dia exam: failed recognition speaks the Hindi message", "इस ब्राउज़र में आवाज़ पहचानना काम नहीं कर रहा" in said, said)
-        banner_ok = p5.locator(".recognition-issue").count() == 1 and "Google Chrome or Microsoft Edge" in p5.inner_text(".recognition-issue")
-        check("Dia exam: teacher banner explains the fix", banner_ok, p5.inner_text(".exam")[:400])
-        # A working command clears the banner; a later failed dictation keeps her audio.
-        p5.evaluate("t => window.__queue.push(t)", "परीक्षा शुरू करो")
-        p5.keyboard.down("Control"); time.sleep(0.65); p5.keyboard.up("Control")
-        time.sleep(1.2)
-        check("Dia exam: banner clears when recognition works", p5.locator(".recognition-issue").count() == 0)
-        p5.evaluate("window.__spoken = []")
-        p5.keyboard.down(" "); time.sleep(0.8); p5.keyboard.up(" ")
-        end = time.time() + 6
-        while time.time() < end and "सुरक्षित" not in " ".join(p5.evaluate("window.__spoken")):
-            time.sleep(0.05)
-        said = " ".join(p5.evaluate("window.__spoken"))
-        check("Dia exam: failed dictation is kept as audio and she is told",
-              "आवाज़ पहचानना" in said and "आपकी आवाज़ सुरक्षित है" in said and "[ऑडियो 1]" in p5.inner_text(".answer"), said)
-        p5.evaluate("window.__spoken = []")
-        p5.keyboard.down(" "); time.sleep(0.8); p5.keyboard.up(" ")
-        end = time.time() + 6
-        while time.time() < end and "सुरक्षित" not in " ".join(p5.evaluate("window.__spoken")):
-            time.sleep(0.05)
-        said = " ".join(p5.evaluate("window.__spoken"))
-        check("Dia exam: the long Hindi message is not repeated", "सुरक्षित" in said and "इस ब्राउज़र" not in said, said)
-        c5.close()
-
-        print("Firefox (no speech recognition)")
-        FIREFOX = """
-          delete window.SpeechRecognition; delete window.webkitSpeechRecognition;
-          Object.defineProperty(Navigator.prototype, "userAgentData", { configurable: true, get: () => undefined });
-          Object.defineProperty(Navigator.prototype, "userAgent", { configurable: true,
-            get: () => "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0" });
-        """
-        c6, p6 = speech_ctx(FIREFOX)
-        checks_txt = p6.inner_text(".checks")
-        check("Firefox: checks name the browser and say no speech recognition",
-              "Browser: Firefox" in checks_txt and "no speech recognition at all" in checks_txt, checks_txt)
-        check("Firefox: Start blocked and explained",
-              p6.is_disabled("text=Start exam") and "not available in this browser (Firefox)" in p6.inner_text(".start-row"), p6.inner_text(".start-row"))
-        check("Firefox: Speech test disabled with a reason",
-              p6.is_disabled("text=Speech test") and "no speech recognition" in p6.inner_text(".speech-msg"))
-        c6.close()
-
-        print("No microphone")
-        NO_MIC = """
-          navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("Requested device not found", "NotFoundError"));
-        """
-        c7, p7 = speech_ctx(NO_MIC)
-        p7.click("text=Mic test")
-        p7.wait_for_function("document.querySelector('.setup').innerText.includes('No microphone found')", timeout=5000)
-        check("no mic: Mic test says no microphone found", "No microphone found" in p7.inner_text(".setup"))
-        p7.click("text=Start exam")
-        try:
-            p7.wait_for_selector(".mic-issue", timeout=5000)
-            mic_banner = "No microphone found" in p7.inner_text(".mic-issue")
-        except Exception:
-            mic_banner = False
-        check("no mic: exam shows a teacher banner", mic_banner)
-        end = time.time() + 5
-        while time.time() < end and "माइक नहीं मिला" not in " ".join(p7.evaluate("window.__spoken")):
-            time.sleep(0.05)
-        check("no mic: exam tells her in Hindi", "माइक नहीं मिला" in " ".join(p7.evaluate("window.__spoken")))
-        c7.close()
         browser.close()
 
     print(f"\n{passed} passed, {len(failed)} failed")

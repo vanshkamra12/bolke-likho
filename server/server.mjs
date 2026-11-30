@@ -33,18 +33,7 @@ const MIME = {
   ".json": "application/json; charset=utf-8",
   ".woff2": "font/woff2",
   ".txt": "text/plain; charset=utf-8",
-  // Built-in Hindi voice (public/tts/, copied by scripts/vendor-tts.mjs).
-  ".wasm": "application/wasm",
-  ".bin": "application/octet-stream",
-  ".data": "application/octet-stream",
 };
-
-/** Content type by extension; extensionless licence files (tts/COPYING) are plain text. */
-function contentType(file) {
-  const ext = extname(file);
-  if (!ext && /(^|[\\/])(COPYING|LICENSE)$/.test(file)) return "text/plain; charset=utf-8";
-  return MIME[ext] || "application/octet-stream";
-}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -159,7 +148,7 @@ async function serveStatic(req, res, pathname) {
     return sendText(res, 500, "App not built. Run: npm run build");
   }
   res.writeHead(200, {
-    "Content-Type": contentType(target),
+    "Content-Type": MIME[extname(target)] || "application/octet-stream",
     // Vite puts a content hash in every asset name, so assets never change.
     "Cache-Control": target.startsWith(ASSETS) ? "public, max-age=31536000, immutable" : "no-cache",
     "Permissions-Policy": "microphone=(self)", // the page needs the microphone; nothing else

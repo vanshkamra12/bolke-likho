@@ -1,105 +1,11 @@
 // Student's exam screen. Works with two keys and her voice alone;
 // the large high-contrast display is a mirror for low-vision students.
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { hindiSpeechAvailable, onVoiceProblem } from "../lib/voice";
+import { stopSpeaking } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
-/** A hold ends by itself after this long, so a lost key release can never leave the mic open. */
-const MAX_HOLD_MS = 60_000;
-const maxHoldMs = () => (window as unknown as { __bolkeMaxHoldMs?: number }).__bolkeMaxHoldMs || MAX_HOLD_MS;
-
-/**
- * Which exam key this is, the same on every OS, layout and browser:
- * Ctrl is `key === "Control"` (left or right, and Caps Lock remapped to Ctrl);
- * Space is `code === "Space"` or `key === " "` (some layouts, IMEs and Safari
- * report only one of them). `code` may be missing on old Firefox builds.
- */
-function kindOf(e: KeyboardEvent, isUp = false): HoldKind | null {
-  if (e.key === "Control" || (!e.key && e.keyCode === 17)) return "command";
-  const space = e.code === "Space" || e.key === " " || e.key === "Spacebar" || (!e.key && e.keyCode === 32);
-  if (!space) return null;
-  // Cmd+Space (Spotlight) and Alt+Space (window menu) are system shortcuts, not dictation.
-  if (!isUp && (e.metaKey || e.altKey)) return null;
-  return "dictate";
-}
-
-/**
- * Push-to-talk state shared by the keyboard and the touch buttons: holds under
- * MIN_HOLD_MS are dropped, pressing the other key/button cancels the hold, and
- * a hold can never stay open (safety timeout; a fresh press of the held key
- * whose release we never saw ends the old hold first).
- */
-function createHolds(get: () => ExamController | null) {
-  let held: HoldKind | null = null;
-  let heldId = "";
-  let since = 0;
-  let cancelled = false;
-  let swallowUntilUp = false;
-  let safety = 0;
-
-  const finish = () => {
-    window.clearTimeout(safety);
-    if (!held) return;
-    const kind = held;
-    const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
-    held = null;
-    void get()?.endHold(kind, tooShort);
-  };
-
-  return {
-    /** First press after a reload only continues the exam. */
-    resumeIfNeeded(): boolean {
-      const c = get();
-      if (!c?.snapshot().needsResume) return false;
-      swallowUntilUp = true;
-      void c.resume();
-      return true;
-    },
-    press(kind: HoldKind, id: string) {
-      const c = get();
-      if (!c) return;
-      if (held === kind) {
-        if (heldId && id && id !== heldId) return; // the other Ctrl key, or a second finger on the same button
-        finish(); // its release was lost (OS shortcut, Cmd held on macOS): end that hold, start a new one
-      } else if (held) {
-        // Both keys together: drop this hold, and say why so it is not a silent loss.
-        if (!cancelled) {
-          cancelled = true;
-          c.secondKeyPressed();
-        }
-        return;
-      }
-      held = kind;
-      heldId = id;
-      since = performance.now();
-      cancelled = false;
-      safety = window.setTimeout(finish, maxHoldMs());
-      void c.startHold(kind);
-    },
-    /** Any other key during a hold (a shortcut such as Ctrl+R) cancels it. */
-    otherKey() {
-      if (held) cancelled = true;
-    },
-    /** `id` only for touch: a second finger lifting must not end the first finger's hold. */
-    release(kind: HoldKind | null, id = "") {
-      if (swallowUntilUp) {
-        swallowUntilUp = false;
-        return;
-      }
-      if (id && heldId && id !== heldId) return;
-      if (kind && held === kind) finish();
-    },
-    releaseAll() {
-      swallowUntilUp = false;
-      finish();
-    },
-    dispose() {
-      window.clearTimeout(safety);
-    },
-  };
-}
 
 /** On-screen legend for the teacher / an observer. The student hears the same list via "मदद". */
 const LEGEND: [string, string][] = [
@@ -131,13 +37,6 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const spokenRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
-  const [voiceIssue, setVoiceIssue] = useState(false);
-  useEffect(() => onVoiceProblem(setVoiceIssue), []);
-  const [noHindiVoice, setNoHindiVoice] = useState(false);
-  useEffect(() => {
-    // Only when neither this computer nor the built-in voice can speak Hindi.
-    void hindiSpeechAvailable().then((ok) => setNoHindiVoice(!ok));
-  }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
@@ -172,44 +71,74 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [scrollKey]);
 
-  // One hold machine for the keyboard and the on-screen touch buttons.
-  const [holds] = useState(() => createHolds(() => ctrlRef.current));
-
-  // Keep focus on the exam area, so Space never presses a button or scrolls a
-  // control. (Keys still work if focus is lost: the listeners are on window.)
-  const refocus = () => requestAnimationFrame(() => rootRef.current?.focus({ preventScroll: true }));
-  const hasSnap = snap !== null;
+  // Keyboard: hold Space = dictate, hold Ctrl = command.
   useEffect(() => {
-    if (hasSnap) rootRef.current?.focus({ preventScroll: true });
-  }, [hasSnap]);
+    let held: HoldKind | null = null;
+    let since = 0;
+    let cancelled = false;
+    let swallowUntilUp = false;
 
-  // Keyboard: hold Space = dictate, hold Ctrl = command. The same on Windows,
-  // macOS, Linux and ChromeOS, in Chrome, Edge, Safari and Firefox.
-  useEffect(() => {
+    const kindOf = (e: KeyboardEvent): HoldKind | null =>
+      e.code === "Space" ? "dictate" : e.key === "Control" ? "command" : null;
+
     const down = (e: KeyboardEvent) => {
-      // An IME is composing (Hindi/Devanagari input methods use Space to pick a
-      // word): the key belongs to the IME, not to us.
-      if (e.isComposing || e.keyCode === 229) return;
+      const c = ctrlRef.current;
+      if (!c) return;
       const kind = kindOf(e);
-      if (kind) e.preventDefault(); // keep Space/Ctrl from screen readers, buttons and scrolling
+      if (kind) e.preventDefault(); // keep Space/Ctrl from screen readers and scrolling
       if (e.repeat) return;
-      if (holds.resumeIfNeeded()) return; // any key continues after a reload
-      if (kind) holds.press(kind, e.code || e.key);
-      else holds.otherKey(); // e.g. Ctrl+R or Cmd+Space: a shortcut, not a command
+      if (c.snapshot().needsResume) {
+        swallowUntilUp = true;
+        void c.resume();
+        return;
+      }
+      if (e.key === "Escape") {
+        stopSpeaking();
+        return;
+      }
+      if (!kind) {
+        if (held) cancelled = true; // e.g. Ctrl+R: a shortcut, not a command
+        return;
+      }
+      if (held) {
+        // Both keys together: drop this hold, and say why so it is not a silent loss.
+        if (held !== kind && !cancelled) {
+          cancelled = true;
+          c.secondKeyPressed();
+        }
+        return;
+      }
+      held = kind;
+      since = performance.now();
+      cancelled = false;
+      void c.startHold(kind);
     };
 
     const up = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      const kind = kindOf(e, true);
-      if (kind) e.preventDefault(); // Space keyup would click a focused button
-      holds.release(kind);
+      const c = ctrlRef.current;
+      const kind = kindOf(e);
+      if (kind) e.preventDefault();
+      if (swallowUntilUp) {
+        swallowUntilUp = false;
+        return;
+      }
+      if (!c || !kind || held !== kind) return;
+      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
+      held = null;
+      void c.endHold(kind, tooShort);
     };
 
-    // If the window loses focus while a key is held (Alt+Tab, Ctrl+Tab, macOS
-    // Ctrl+Space input-source switcher, a system dialog, a screen-reader popup),
-    // the keyup never reaches us and the mic would stay open. End the hold as if
-    // the key had been released.
-    const release = () => holds.releaseAll();
+    // If the window loses focus while a key is held (Alt+Tab, Ctrl+Tab, a system
+    // dialog, a screen-reader popup), the keyup never reaches us and the mic would
+    // stay open. End the hold as if the key had been released.
+    const release = () => {
+      swallowUntilUp = false;
+      if (!held) return;
+      const kind = held;
+      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
+      held = null;
+      void ctrlRef.current?.endHold(kind, tooShort);
+    };
     const onVisibility = () => {
       if (document.hidden) release();
     };
@@ -223,30 +152,11 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", onVisibility);
-      holds.dispose();
     };
-  }, [holds]);
-
-  /** Pointer handlers for one on-screen hold button (phones and tablets). */
-  const touchHold = (kind: HoldKind) => ({
-    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => {
-      e.preventDefault(); // no focus change, no text selection, no emulated mouse events
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId); // keep the hold if the finger slides a little
-      } catch {
-        /* not supported, or the pointer is already gone: pointerleave still ends the hold */
-      }
-      if (!holds.resumeIfNeeded()) holds.press(kind, `pointer${e.pointerId}`);
-    },
-    onPointerUp: (e: ReactPointerEvent) => holds.release(kind, `pointer${e.pointerId}`),
-    onPointerCancel: (e: ReactPointerEvent) => holds.release(kind, `pointer${e.pointerId}`),
-    onPointerLeave: (e: ReactPointerEvent) => holds.release(kind, `pointer${e.pointerId}`),
-    onContextMenu: (e: ReactMouseEvent) => e.preventDefault(), // long-press menu would cancel the hold
-    onClick: refocus,
-  });
+  }, []);
 
   if (!snap) return null;
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, recognitionIssue, micIssue } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -265,7 +175,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       ref={rootRef}
       tabIndex={0}
       role="application"
-      aria-label="BolKe Likho exam. Hold Space to dictate the answer, hold Control to speak a command. Press Space or Control to interrupt the voice."
+      aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands."
     >
       <header className="exam-top">
         <div className="exam-id">
@@ -282,36 +192,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         </div>
       </header>
 
-      {micIssue && (
-        <div className="banner speech-issue mic-issue" role="alert">
-          Teacher: {micIssue} Then reload this page; the answers so far are saved. · माइक की समस्या
-        </div>
-      )}
-
-      {recognitionIssue && !micIssue && (
-        <div className="banner speech-issue recognition-issue" role="alert">
-          Teacher: speech recognition is not working. {recognitionIssue.message} Her dictation is still recorded as audio for the answer script.
-          · आवाज़ पहचानना काम नहीं कर रहा
-        </div>
-      )}
-
-      {noHindiVoice && (
-        <div className="banner voice-issue" role="alert">
-          Teacher: this computer has no Hindi voice, so Hindi can't be read aloud. Add a Hindi voice in the computer's speech settings and reopen Chrome. · हिंदी आवाज़ नहीं है
-        </div>
-      )}
-
-      {voiceIssue && !noHindiVoice && (
-        <div className="banner voice-issue" role="alert">
-          Teacher: the app's voice is not playing on this laptop. Check the volume and sound output, and that this tab is not muted. · आवाज़ नहीं आ रही
-        </div>
-      )}
-
-      {needsResume && (
-        <div className="banner">
-          Press Space (or any key<span className="touch-only">, or a hold button</span>) to continue the exam · जारी रखने के लिए स्पेस दबाएँ
-        </div>
-      )}
+      {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
 
       {state.status === "ready" && !needsResume && (
         <div className="banner ready">
@@ -345,16 +226,6 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             {awaiting}
           </div>
         )}
-      </div>
-
-      {/* Phones and tablets have no Space or Ctrl: two large hold buttons (shown only for touch screens). */}
-      <div className="touch-holds">
-        <button type="button" tabIndex={-1} className={`touch-hold dictate ${listening === "dictate" ? "on" : ""}`} {...touchHold("dictate")}>
-          Hold to answer · <span lang="hi">उत्तर</span>
-        </button>
-        <button type="button" tabIndex={-1} className={`touch-hold command ${listening === "command" ? "on" : ""}`} {...touchHold("command")}>
-          Hold for command · <span lang="hi">आदेश</span>
-        </button>
       </div>
 
       {q && state.status !== "ready" && (
@@ -408,7 +279,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
 
       <aside className="legend" aria-hidden>
         <div className="legend-keys">
-          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · press either to interrupt the voice
+          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · <kbd>Esc</kbd> = silence
         </div>
         <ul lang="hi">
           {LEGEND.map(([hi, en]) => (
@@ -431,21 +302,14 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
               className="link"
               onClick={() => {
                 setConfirmDiscard(false);
-                refocus();
+                rootRef.current?.focus();
               }}
             >
               Cancel
             </button>
           </span>
         ) : (
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setConfirmDiscard(true);
-              refocus();
-            }}
-          >
+          <button type="button" className="link" onClick={() => setConfirmDiscard(true)}>
             Teacher: discard test
           </button>
         )}

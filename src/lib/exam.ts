@@ -7,19 +7,7 @@ import { dueMinuteAlert, remainingSeconds } from "./clock";
 import { HELP_TEXT, looksLikeCommand, matchCommand, yesNo, type CommandId, type CommandMatch } from "./commands";
 import { findFlags } from "./flags";
 import { SAY } from "./phrases";
-import {
-  detectBrowser,
-  isFatalRecognitionError,
-  micErrorMessage,
-  Recorder,
-  recognitionErrorMessage,
-  SarvamEngine,
-  WebSpeechEngine,
-  type BrowserInfo,
-  type Engine,
-  type Heard,
-  type RecognitionError,
-} from "./speech";
+import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
 import { saveAudio, saveState } from "./storage";
 import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
 import { beepError, beepListen, isSpeaking, loadVoices, repeatLast, speak, stopSpeaking, tickStop, unlockAudio } from "./voice";
@@ -43,10 +31,6 @@ export interface Snapshot {
   remainingSec: number;
   needsResume: boolean;
   waitingFor: string | null;
-  /** Speech recognition is failing here (no service, blocked, offline): shown to the teacher. */
-  recognitionIssue: { code: RecognitionError; message: string } | null;
-  /** The microphone could not be opened: shown to the teacher. */
-  micIssue: string | null;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -88,19 +72,12 @@ export class ExamController {
   private timeUp = false;
   private timeUpAt = 0;
 
-  private recognitionIssue: Snapshot["recognitionIssue"] = null;
-  /** The Hindi "recognition is not working" message is spoken once, not after every hold. */
-  private recognitionAnnounced = false;
-  private micIssue: string | null = null;
-  private browser: BrowserInfo;
-
   private noiseBaseline = 0.01;
   private loudTicks = 0;
   private lastNoiseAlert = 0;
 
   constructor(state: ExamState, opts: { resumed?: boolean; noiseBaseline?: number } = {}) {
     this.state = state;
-    this.browser = detectBrowser();
     if (opts.noiseBaseline) this.noiseBaseline = opts.noiseBaseline;
     const keyterms = state.config.glossary.flatMap((g) => [g.english, g.hindi]);
     if (state.config.engine === "sarvam") {
@@ -136,8 +113,6 @@ export class ExamController {
       remainingSec: this.remainingSec(),
       needsResume: this.needsResume,
       waitingFor: this.pending ? this.pending.kind : null,
-      recognitionIssue: this.recognitionIssue,
-      micIssue: this.micIssue,
     };
   }
 
@@ -185,17 +160,9 @@ export class ExamController {
       await this.recorder.init();
     } catch (e) {
       if (this.disposed) return;
-      const name = (e as Error)?.name ?? "error";
-      this.micIssue = micErrorMessage(e);
-      this.log("error", `Microphone could not be opened (${name}): ${this.micIssue}`);
+      this.log("error", `Microphone blocked (${(e as Error)?.name ?? "error"})`);
       this.commit();
-      this.say(
-        name === "NotFoundError" || name === "OverconstrainedError"
-          ? SAY.noMic
-          : name === "NotReadableError" || name === "AbortError"
-            ? SAY.micBusy
-            : SAY.micBlocked,
-      );
+      this.say(SAY.micBlocked);
       return;
     }
     if (this.disposed) return this.recorder.close();
@@ -267,13 +234,9 @@ export class ExamController {
       if (tooShort) return this.engine.abort();
       const heard = await this.recognise(audio);
       this.interim = "";
-      if (heard.text && this.recognitionIssue) {
-        this.recognitionIssue = null;
-        this.recognitionAnnounced = false;
-        this.log("system", "Speech recognition is working again");
-      }
-      if (!heard.text && isFatalRecognitionError(heard.error)) {
-        await this.onRecognitionFailed(kind, heard.error!, audio);
+      if (heard.error === "not-allowed") {
+        beepError();
+        this.say(SAY.micBlocked);
       } else if (kind === "command") {
         await this.onCommand(heard);
       } else {
@@ -300,36 +263,6 @@ export class ExamController {
   endActiveHold(tooShort: boolean) {
     this.queuedHold = null;
     if (this.listening) return this.endHold(this.listening, tooShort);
-  }
-
-  /**
-   * Recognition itself failed: no speech service in this browser (Dia, Brave, Arc),
-   * blocked, no Hindi, or offline. Tell her once in Hindi, show the teacher what to
-   * fix, and keep a dictation's recording so nothing she said is lost.
-   */
-  private async onRecognitionFailed(kind: HoldKind, err: RecognitionError, audio: Blob | null) {
-    beepError();
-    // Sarvam runs on our server from the recording, so the browser is not to blame there.
-    const sarvam = this.state.config.engine === "sarvam";
-    const message = recognitionErrorMessage(err, sarvam ? undefined : this.browser);
-    if (this.recognitionIssue?.code !== err) this.log("error", `Speech recognition failed (${err}): ${message}`);
-    this.recognitionIssue = { code: err, message };
-    const micProblem = err === "audio-capture" || (err === "not-allowed" && !this.recorder.ready);
-    const offline = err === "network" && (sarvam || this.browser.support === "yes");
-    const keep = Boolean(audio) && kind === "dictate" && this.state.status === "running" && this.pending?.kind !== "flagRetry";
-    let reply: string;
-    if (micProblem) reply = err === "audio-capture" ? SAY.noMic : SAY.micBlocked;
-    else if (offline) reply = keep ? SAY.audioKept : SAY.networkLost;
-    else if (!this.recognitionAnnounced) {
-      this.recognitionAnnounced = true;
-      reply = keep ? `${SAY.recognitionBroken} ${SAY.recognitionBrokenAudioKept}` : SAY.recognitionBroken;
-    } else reply = keep ? SAY.recognitionBrokenAudioKept : SAY.recognitionStillBroken;
-    if (keep) {
-      if (this.pending) this.clearPending();
-      return this.keepAudioOnly(audio!, reply);
-    }
-    this.commit();
-    this.say(reply);
   }
 
   private async recognise(audio: Blob | null): Promise<Heard> {
@@ -545,10 +478,10 @@ export class ExamController {
   }
 
   /** Recognition needs the internet; without it, keep her recording so nothing is lost. */
-  private async keepAudioOnly(audio: Blob, reply: string = SAY.audioKept) {
+  private async keepAudioOnly(audio: Blob) {
     const n = this.state.segments.filter((x) => x.audioOnly).length + 1;
     await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true);
-    this.say(reply);
+    this.say(SAY.audioKept);
   }
 
   private async acceptDictation(text: string, audio: Blob | null, confidence: number) {

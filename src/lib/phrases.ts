@@ -13,19 +13,12 @@ export const SAY = {
     `नमस्ते ${name}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`,
   resumed: (q: number, timeLeft: string) => `परीक्षा जारी: प्रश्न ${q}। ${timeLeft}`,
   micBlocked: "माइक बंद है, शिक्षक को बुलाइए।",
-  noMic: "माइक नहीं मिला, शिक्षक को बुलाइए।",
-  micBusy: "माइक किसी और ऐप में चल रहा है, शिक्षक को बुलाइए।",
   noisy: "शोर ज़्यादा है, माइक पास रखें।",
 
   // Hearing problems
   nothingHeard: "कुछ सुनाई नहीं दिया, दोबारा बोलिए।",
   networkLost: "इंटरनेट गया। दोबारा कोशिश कीजिए।",
   audioKept: "इंटरनेट गया, आपकी आवाज़ सुरक्षित है।",
-  /** Recognition is broken in this browser (Dia, Brave, Arc, no Hindi): said once, the teacher sees a banner. */
-  recognitionBroken: "इस ब्राउज़र में आवाज़ पहचानना काम नहीं कर रहा। शिक्षक को बुलाइए।",
-  /** Later holds while it is still broken: short, and her recording is kept. */
-  recognitionBrokenAudioKept: "आपकी आवाज़ सुरक्षित है, पर लिखी नहीं गई।",
-  recognitionStillBroken: "आवाज़ पहचानना अभी भी काम नहीं कर रहा।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
   oneKeyOnly: "एक बार में एक ही बटन दबाइए।",
 
