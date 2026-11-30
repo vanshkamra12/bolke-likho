@@ -245,6 +245,21 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .link.danger { color: #ff8a80; font-weight: 600; }
 .discard-confirm { display: inline-flex; align-items: center; gap: 16px; color: #d0d0d0; font-size: 14px; }
 
+/* Touch screens (phones, tablets) get two large hold buttons instead of Space/Ctrl. */
+.touch-holds, .touch-only { display: none; }
+@media (pointer: coarse) {
+  .touch-holds { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .touch-only { display: inline; }
+}
+.touch-hold {
+  min-height: 132px; padding: 16px; border-radius: 18px; border: 4px solid; background: #111; font-size: 26px; font-weight: 800; line-height: 1.3;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+.touch-hold.dictate { color: var(--dictate); border-color: var(--dictate); }
+.touch-hold.command { color: var(--command); border-color: var(--command); }
+.touch-hold.dictate.on { background: var(--dictate); color: #000; }
+.touch-hold.command.on { background: var(--command); color: #000; }
+
 @media (max-width: 760px) {
   .exam { padding: 16px 18px; gap: 16px; }
   .timer { font-size: 44px; }
