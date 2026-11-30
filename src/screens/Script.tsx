@@ -199,11 +199,19 @@ function scriptText(seg: Segment): string {
 
 function AudioClip({ id }: { id: string }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [type, setType] = useState("");
+  const [unplayable, setUnplayable] = useState(false);
   useEffect(() => {
     let u: string | null = null;
     void loadAudio(id).then((blob) => {
       if (blob) {
         u = URL.createObjectURL(blob);
+        // Recorded as webm/opus (Chrome, Edge, Firefox), mp4 (Safari) or ogg. A browser
+        // that cannot play this type still gets a download link instead of a dead player.
+        const t = blob.type.split(";")[0];
+        setType(t);
+        const probe = document.createElement("audio");
+        setUnplayable(Boolean(t) && typeof probe.canPlayType === "function" && probe.canPlayType(blob.type) === "" && probe.canPlayType(t) === "");
         setUrl(u);
       }
     });
@@ -211,5 +219,13 @@ function AudioClip({ id }: { id: string }) {
       if (u) URL.revokeObjectURL(u);
     };
   }, [id]);
-  return url ? <audio controls src={url} preload="none" /> : <span className="hint no-audio">Audio not available</span>;
+  if (!url) return <span className="hint no-audio">Audio not available</span>;
+  const ext = type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm";
+  const download = (
+    <a className="hint" href={url} download={`${id}.${ext}`}>
+      Download audio ({type || "audio"})
+    </a>
+  );
+  if (unplayable) return download;
+  return <audio controls src={url} preload="none" onError={() => setUnplayable(true)} />;
 }
