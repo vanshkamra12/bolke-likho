@@ -112,6 +112,14 @@ def check_server():
         status, ctype, cache, _ = get(script.group(1).decode())
         check("hashed JS asset: right MIME, cached forever", status == 200 and "javascript" in ctype and "immutable" in cache, ctype)
     check("missing asset -> 404, not the HTML page", get("/assets/missing-0000.js")[0] == 404)
+    # Built-in Hindi voice, vendored into dist/tts/ by the prebuild step.
+    tts = {"/tts/espeak-ng.js": "javascript", "/tts/hi-data.bin": "application/octet-stream",
+           "/tts/hi-data.json": "application/json", "/tts/COPYING": "text/plain", "/tts/README.txt": "text/plain"}
+    for path, want in tts.items():
+        status, ctype, _, body = get(path)
+        check(f"{path}: 200, {want}, not the HTML page",
+              status == 200 and want in ctype and len(body) > 100 and not body.lstrip().startswith(b"<!"), (status, ctype, len(body)))
+    check("missing /tts/ file -> 404", get("/tts/espeak-ng.wasm")[0] == 404)
     check("path escaping dist/ -> 403", get("/..%2Fdist-old%2Fx")[0] == 403 and get("/..%2Fpackage.json")[0] == 403)
     check("malformed URL encoding -> 400", get("/%E0%A4")[0] == 400)
 
