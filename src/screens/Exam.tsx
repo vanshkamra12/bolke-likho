@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { loadVoices, onVoiceProblem } from "../lib/voice";
+import { hindiSpeechAvailable, onVoiceProblem } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
 /** A hold ends by itself after this long, so a lost key release can never leave the mic open. */
@@ -135,7 +135,8 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   useEffect(() => onVoiceProblem(setVoiceIssue), []);
   const [noHindiVoice, setNoHindiVoice] = useState(false);
   useEffect(() => {
-    void loadVoices().then((v) => setNoHindiVoice(!v));
+    // Only when neither this computer nor the built-in voice can speak Hindi.
+    void hindiSpeechAvailable().then((ok) => setNoHindiVoice(!ok));
   }, []);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 

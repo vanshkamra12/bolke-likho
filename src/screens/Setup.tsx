@@ -12,7 +12,17 @@ import {
   webSpeechSupported,
   type BrowserInfo,
 } from "../lib/speech";
-import { beepListen, hasHindiVoice, loadVoices, speak, testVoice, unlockAudio } from "../lib/voice";
+import {
+  beepListen,
+  getVoiceMode,
+  hindiSpeechAvailable,
+  loadVoices,
+  setVoiceMode,
+  speak,
+  testVoice,
+  unlockAudio,
+  type VoiceMode,
+} from "../lib/voice";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -50,6 +60,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [speechOk, setSpeechOk] = useState<boolean | null>(null);
   const [voiceMsg, setVoiceMsg] = useState("");
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceMode, setVoiceModeState] = useState<VoiceMode>(getVoiceMode);
 
   useEffect(() => {
     (async () => {
@@ -63,7 +74,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
       }
       const browser = detectBrowser();
       const speech = webSpeechSupported();
-      setChecks({ browser, speech, secure: window.isSecureContext, hindiVoice: hasHindiVoice(), sarvamKey });
+      setChecks({ browser, speech, secure: window.isSecureContext, hindiVoice: await hindiSpeechAvailable(), sarvamKey });
       // Web Speech cannot work here, but the server has a Sarvam key: Sarvam uses the
       // recorded audio, so it works in any browser that can record.
       if (sarvamKey && (!speech || browser.support === "no") && typeof MediaRecorder !== "undefined") setEngine("sarvam");
@@ -100,6 +111,13 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   };
 
   // Does the app's voice actually play on this laptop? "Hindi voice ✓" only means one is installed.
+  const changeVoiceMode = (m: VoiceMode) => {
+    setVoiceMode(m);
+    setVoiceModeState(m);
+    setVoiceMsg("");
+    void hindiSpeechAvailable().then((ok) => setChecks((c) => (c ? { ...c, hindiVoice: ok } : c)));
+  };
+
   const voiceTest = async () => {
     unlockAudio();
     beepListen(); // if the beep is heard but not the voice, the problem is the voice, not the speakers
@@ -110,7 +128,9 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     setVoiceMsg(
       r.ok
         ? `Voice started: ${r.voice}. If you heard nothing, turn up the volume, check the sound output (Bluetooth headphones?) and that this tab isn't muted. ${r.detail}`
-        : `No Hindi voice works on this computer (if you heard only punctuation or English numbers, an English voice was reading Hindi text). Add a Hindi voice: Windows: Settings > Time & language > Speech > Add voices > Hindi (India). Mac: System Settings > Accessibility > Spoken Content > System voice > Manage Voices > Hindi (Lekha). Then quit and reopen Chrome. ${r.detail}`,
+        : voiceMode === "builtin"
+          ? `The built-in Hindi voice did not play. Reload the page and try again, or choose "Automatic". ${r.detail}`
+          : `No Hindi voice works on this computer (if you heard only punctuation or English numbers, an English voice was reading Hindi text). Choose "Automatic" or "Built-in Hindi voice" under Reading voice, or add a Hindi voice: Windows: Settings > Time & language > Speech > Add voices > Hindi (India). Mac: System Settings > Accessibility > Spoken Content > System voice > Manage Voices > Hindi (Lekha). Then quit and reopen Chrome. ${r.detail}`,
     );
   };
 
@@ -275,6 +295,14 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   {voiceMsg || "Plays a beep and a Hindi sentence, to check the student will hear the app."}
                 </span>
               </div>
+              <label className="engine">
+                Reading voice
+                <select value={voiceMode} onChange={(e) => changeVoiceMode(e.target.value as VoiceMode)}>
+                  <option value="auto">Automatic (recommended)</option>
+                  <option value="builtin">Built-in Hindi voice (same on every device)</option>
+                  <option value="system">This computer's Hindi voice</option>
+                </select>
+              </label>
               <div className="test">
                 <button type="button" className="secondary" onClick={micTest}>
                   Mic test (3 s)
@@ -361,7 +389,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   fix="This browser has no speech recognition at all (e.g. Firefox). Open this page in Google Chrome or Microsoft Edge on a laptop."
                 />
                 <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
-                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice on this computer, so questions can't be read aloud in Hindi. Add one (Windows: Settings > Time & language > Speech > Add voices > Hindi; Mac: Spoken Content > Manage Voices > Lekha), then reopen Chrome." />
+                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No working Hindi voice: the built-in voice did not load and this computer has none. Reload the page, or add one (Windows: Settings > Time & language > Speech > Add voices > Hindi; Mac: Spoken Content > Manage Voices > Lekha), then reopen Chrome." />
                 <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
               </div>
             ) : (
