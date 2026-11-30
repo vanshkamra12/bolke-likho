@@ -194,6 +194,8 @@ def main():
         page.click("text=Voice test")
         page.wait_for_function("document.querySelector('.setup').innerText.includes('Voice started')", timeout=8000)
         check("voice test confirms the voice started", "Voice started" in page.inner_text(".setup"))
+        keys_box = page.inner_text(".keys")
+        check("setup key box: Space and Ctrl, no Esc", "Space" in keys_box and "Ctrl" in keys_box and "Esc" not in keys_box, keys_box)
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
@@ -317,6 +319,75 @@ def main():
             command("इसे हटाओ", "हटा दिया: लंबे उत्तर")
 
         check("command legend visible for the teacher", "शब्द जाँचो" in page.inner_text(".legend"))
+        check("legend has no Esc key", "Esc" not in page.inner_text(".legend"), page.inner_text(".legend-keys"))
+        check("no touch hold buttons on a desktop", not page.is_visible(".touch-holds"))
+
+        # Esc is no longer a key: it must not silence the app.
+        page.evaluate("window.__slowSpeech = true")
+        command("मदद", "उत्तर बोलने के लिए")
+        # Count speechSynthesis.cancel() calls made by the Esc key handlers alone
+        # (dispatchEvent runs every listener synchronously).
+        cancels = page.evaluate("""() => {
+          let n = 0; const c = speechSynthesis.cancel;
+          speechSynthesis.cancel = function () { n++; return c.call(this); };
+          for (const type of ["keydown", "keyup"])
+            window.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+          speechSynthesis.cancel = c;
+          return n;
+        }""")
+        check("Esc does not silence the voice", cancels == 0, cancels)
+        page.evaluate("window.__slowSpeech = false")
+        command("कितना समय बचा है", "बचे हैं")  # Ctrl still interrupts
+
+        def key_event(kind, init):
+            page.evaluate("([k, i]) => window.dispatchEvent(new KeyboardEvent(k, Object.assign({bubbles: true, cancelable: true}, i)))", [kind, init])
+
+        # A layout / browser that reports Space only as key " " (no code).
+        page.evaluate("window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "बिना कोड वाला स्पेस")
+        key_event("keydown", {"key": " "})
+        time.sleep(0.65)
+        key_event("keyup", {"key": " "})
+        check('Space reported as key " " without code dictates', wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        command("इसे हटाओ", "हटा दिया: बिना कोड")
+
+        # An IME composing (Space picks a word): must not start a hold.
+        page.evaluate("window.__spoken = []")
+        key_event("keydown", {"key": " ", "code": "Space", "isComposing": True})
+        key_event("keydown", {"key": "Process", "code": "Space", "keyCode": 229})
+        time.sleep(0.3)
+        mic = page.inner_text(".mic")
+        key_event("keyup", {"key": " ", "code": "Space", "isComposing": True})
+        time.sleep(0.5)
+        check("IME composition keydown is ignored", "सुन रहा है" not in mic and spoken() == "", mic + " | " + spoken())
+
+        # A lost keyup (the OS kept it): the hold ends by itself, keeping the words.
+        page.evaluate("window.__bolkeMaxHoldMs = 1500; window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "अटकी हुई कुंजी")
+        page.keyboard.down(" ")
+        listening = "सुन रहा है" in page.inner_text(".mic")
+        ok = wait_spoken("प्रश्न 1 में लिख लिया", timeout=4)
+        check("stuck hold ends after the safety timeout", listening and ok, spoken())
+        check("not listening after the safety timeout", "सुन रहा है" not in page.inner_text(".mic"))
+        page.keyboard.up(" ")
+        page.evaluate("delete window.__bolkeMaxHoldMs")
+        command("इसे हटाओ", "हटा दिया: अटकी हुई")
+
+        # A fresh press of the held key whose keyup was lost: old hold ends, new one starts.
+        page.evaluate("window.__spoken = []")
+        page.evaluate("window.__queue.push('खोई हुई पहली', 'नई दूसरी')")
+        key_event("keydown", {"key": " ", "code": "Space"})
+        time.sleep(0.6)
+        key_event("keydown", {"key": " ", "code": "Space"})
+        time.sleep(0.8)
+        key_event("keyup", {"key": " ", "code": "Space"})
+        end = time.time() + 6
+        while time.time() < end and "नई दूसरी" not in page.inner_text(".answer"):
+            time.sleep(0.1)
+        ans = page.inner_text(".answer")
+        check("re-press after a lost keyup keeps both holds", "खोई हुई पहली" in ans and "नई दूसरी" in ans, ans)
+        command("इसे हटाओ", "हटा दिया: नई दूसरी")
+        command("इसे हटाओ", "हटा दिया: खोई हुई")
         command("कितना समय बचा है", "सेकंड बचे हैं")
         command("आखिरी लाइन सुनाओ", "यह 1857 में होता है")
         command("दोहराओ", "यह 1857 में होता है")
@@ -409,6 +480,59 @@ def main():
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
         check("no JavaScript errors", not errors, "; ".join(errors))
+
+        print("Phone or tablet (touch, no keyboard)")
+        ctx3 = browser.new_context(viewport={"width": 412, "height": 900}, has_touch=True, is_mobile=True, permissions=["microphone"])
+        ctx3.add_init_script(FAKES)
+        p3 = ctx3.new_page()
+        p3.on("pageerror", lambda e: errors.append(str(e)))
+        p3.goto(BASE)
+        p3.wait_for_selector("text=Start exam")
+        p3.click("text=Start exam")
+        p3.wait_for_selector(".exam")
+        check("touch screen shows the two hold buttons", p3.is_visible("text=Hold to answer") and p3.is_visible("text=Hold for command"))
+        cdp = ctx3.new_cdp_session(p3)
+
+        def centre(sel):
+            p3.locator(sel).scroll_into_view_if_needed()
+            b = p3.locator(sel).bounding_box()
+            return {"x": b["x"] + b["width"] / 2, "y": b["y"] + b["height"] / 2}
+
+        def touch_hold(sel, text, ms=650):
+            pt = centre(sel)
+            p3.evaluate("t => { window.__spoken = []; window.__queue.push(t); }", text)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(pt, id=1)]})
+            time.sleep(ms / 1000)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+        def wait_p3(fragment, timeout=6.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                if fragment in " ".join(p3.evaluate("window.__spoken")):
+                    return True
+                time.sleep(0.05)
+            return False
+
+        touch_hold(".touch-hold.command", "परीक्षा शुरू करो")
+        check("touch: hold for command starts the exam", wait_p3("3 प्रश्न, 10 मिनट"), p3.evaluate("window.__spoken"))
+        touch_hold(".touch-hold.dictate", "फ़ोन से लिखा उत्तर")
+        check("touch: hold to answer writes the answer", wait_p3("प्रश्न 1 में लिख लिया") and "फ़ोन से लिखा उत्तर" in p3.inner_text(".answer"),
+              p3.evaluate("window.__spoken"))
+        touch_hold(".touch-hold.command", "अगला प्रश्न", ms=200)
+        time.sleep(0.6)
+        check("touch: a tap under 0.4 s is ignored", p3.evaluate("window.__spoken") == [], p3.evaluate("window.__spoken"))
+        # Second button while the first is held: cancelled, and she is told why.
+        a, c = centre(".touch-hold.dictate"), centre(".touch-hold.command")
+        p3.evaluate("window.__spoken = []; window.__queue.push('दो बटन')")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(a, id=1)]})
+        time.sleep(0.5)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [dict(a, id=1), dict(c, id=2)]})
+        time.sleep(0.2)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        check("touch: both buttons at once cancels", wait_p3("एक बार में एक ही बटन") and "दो बटन" not in p3.inner_text(".answer"),
+              p3.evaluate("window.__spoken"))
+        p3.screenshot(path=f"{ART}/6-touch.png")
+        ctx3.close()
 
         print("Computer with no Hindi voice")
         ctx2 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
