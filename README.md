@@ -52,7 +52,7 @@ There are 14 commands, plus "हाँ" and "नहीं" to answer the app's q
 | मदद | help | Lists the keys and commands |
 | उत्तर जमा करो | submit answers | Says which questions are answered or blank, then waits for "हाँ जमा करो" |
 
-English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph. `Esc` stops the app talking.
+English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph. Press `Space` or `Ctrl` to interrupt the voice.
 
 ## How it handles real speech
 
@@ -82,7 +82,7 @@ She can keep `Space` held while she thinks. Chrome's recogniser stops after a si
 
 ### Interrupting
 
-Any key press cuts off what the app is saying. The app never listens while it is talking.
+Press `Space` or `Ctrl` to interrupt the voice: either key cuts off what the app is saying straight away. The app never listens while it is talking.
 
 ### When things fail
 

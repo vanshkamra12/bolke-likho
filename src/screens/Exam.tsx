@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { loadVoices, onVoiceProblem, stopSpeaking } from "../lib/voice";
+import { loadVoices, onVoiceProblem } from "../lib/voice";
 
 const MIN_HOLD_MS = 400;
 
@@ -98,10 +98,6 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         void c.resume();
         return;
       }
-      if (e.key === "Escape") {
-        stopSpeaking();
-        return;
-      }
       if (!kind) {
         if (held) cancelled = true; // e.g. Ctrl+R: a shortcut, not a command
         return;
@@ -181,7 +177,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       ref={rootRef}
       tabIndex={0}
       role="application"
-      aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands."
+      aria-label="BolKe Likho exam. Hold Space to dictate the answer, hold Control to speak a command. Press Space or Control to interrupt the voice."
     >
       <header className="exam-top">
         <div className="exam-id">
@@ -297,7 +293,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
 
       <aside className="legend" aria-hidden>
         <div className="legend-keys">
-          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · <kbd>Esc</kbd> = silence
+          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · press either to interrupt the voice
         </div>
         <ul lang="hi">
           {LEGEND.map(([hi, en]) => (

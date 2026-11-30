@@ -40,7 +40,7 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **Accent normalisation.** For matching commands only, we merge sounds that regional accents swap: ण/न, श/ष/स, व/ब, nukta, chandrabindu. Her answers are never normalised.
 
-**Speech queue and interrupts.** Replies go into a queue and are never awaited, so a key press can always cut them off. Long text is split into short parts, because Chrome's voices stop partway through long utterances without telling us. The app never listens and talks at the same time.
+**Speech queue and interrupts.** Replies go into a queue and are never awaited, so pressing Space or Ctrl can always cut them off (press Space or Ctrl to interrupt the voice; there is no separate silence key). Long text is split into short parts, because Chrome's voices stop partway through long utterances without telling us. The app never listens and talks at the same time.
 
 ## FAQ
 

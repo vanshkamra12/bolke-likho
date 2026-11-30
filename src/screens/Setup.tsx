@@ -331,13 +331,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   Hold and speak a command, e.g. <span lang="hi">“अगला प्रश्न”</span>.
                 </dd>
               </div>
-              <div>
-                <dt>
-                  <kbd>Esc</kbd>
-                </dt>
-                <dd>Stop the voice that is reading aloud.</dd>
-              </div>
             </dl>
+            <p className="hint">Press Space or Ctrl to interrupt the voice. On a phone or tablet, two large hold buttons replace the keys.</p>
             <p className="hint">She hears a short confirmation after each answer and can ask for it to be read back. A doubtful word changes only if she confirms it.</p>
           </section>
         </aside>
