@@ -413,20 +413,6 @@ def main():
         check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
         page.screenshot(path=f"{ART}/3-exam-running.png")
 
-        print("Voice that never starts")
-        page.evaluate("window.__brokenVoice = true")
-        hold("Control", "कितना समय बचा है")
-        try:
-            page.wait_for_selector(".voice-issue", timeout=10000)
-            banner = True
-        except Exception:
-            banner = False
-        check("silent voice shows a warning for the teacher", banner)
-        page.evaluate("window.__brokenVoice = false")
-        command("कितना समय बचा है", "बचे हैं")
-        time.sleep(0.5)
-        check("warning clears once the voice plays again", page.locator(".voice-issue").count() == 0)
-
         # Voice plays but Chrome never sends 'start': must NOT be cut off or warned about.
         page.evaluate("window.__noStartEvent = true; window.__spoken = []")
         hold("Control", "कितना समय बचा है")
@@ -434,6 +420,24 @@ def main():
         once = sum(1 for t in page.evaluate("window.__spoken") if "बचे हैं" in t) == 1
         check("voice without a 'start' event is not retried or warned about", once and page.locator(".voice-issue").count() == 0, spoken())
         page.evaluate("window.__noStartEvent = false")
+
+        print("Voice that never starts (Automatic voice mode)")
+        # The computer's Hindi voice never starts: the built-in Hindi voice takes over.
+        page.evaluate("window.__brokenVoice = true")
+        before = page.evaluate("window.__builtinTts.buffers")
+        hold("Control", "कितना समय बचा है")
+        end = time.time() + 12
+        while time.time() < end and page.evaluate("window.__builtinTts.buffers") == before:
+            time.sleep(0.1)
+        check("voice that never starts: built-in Hindi voice takes over", page.evaluate("window.__builtinTts.buffers") > before,
+              page.evaluate("window.__builtinTts"))
+        check("voice that never starts: no warning, since the built-in voice plays", page.locator(".voice-issue").count() == 0)
+        # A key press cuts the built-in voice off at once.
+        stops = page.evaluate("window.__builtinTts.stops")
+        hold("Control", "कितना समय बचा है", ms=100)
+        time.sleep(0.2)
+        check("key press stops the built-in voice", page.evaluate("window.__builtinTts.stops") > stops, page.evaluate("window.__builtinTts"))
+        page.evaluate("window.__brokenVoice = false")
 
         print("Reload and resume")
         page.reload()
@@ -534,7 +538,7 @@ def main():
         p3.screenshot(path=f"{ART}/6-touch.png")
         ctx3.close()
 
-        print("Computer with no Hindi voice")
+        print("Computer with only an English voice: built-in Hindi voice")
         ctx2 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
         ctx2.add_init_script(FAKES)
         # Only an English voice: Chrome would read Hindi text as punctuation and digits.
@@ -543,20 +547,54 @@ def main():
           window.speechSynthesis.getVoices = () => [en];
         """)
         p2 = ctx2.new_page()
+        p2.on("pageerror", lambda e: errors.append(str(e)))
         p2.goto(BASE)
         p2.wait_for_selector("text=Start exam")
+        p2.wait_for_selector(".check.ok:has-text('Hindi voice for reading aloud')", timeout=10000)
+        check("English-only computer: Hindi voice check passes (built-in voice)", True)
         p2.click("text=Voice test")
-        p2.wait_for_function("document.querySelector('.setup').innerText.includes('No Hindi voice works')", timeout=8000)
-        check("no Hindi voice: voice test says so", "No Hindi voice works" in p2.inner_text(".setup"))
-        check("no Hindi voice: setup check fails", "No Hindi voice on this computer" in p2.inner_text(".checks"))
+        p2.wait_for_function("document.querySelector('.setup').innerText.includes('Voice started')", timeout=15000)
+        check("English-only computer: voice test uses the built-in Hindi voice", "Voice started: Built-in Hindi voice" in p2.inner_text(".setup"),
+              p2.inner_text(".test-out"))
+        stats = p2.evaluate("window.__builtinTts")
+        check("built-in voice played real audio (non-silent, > 1 s)", stats["buffers"] > 0 and stats["seconds"] > 1 and stats["peak"] > 0.05, stats)
+        check("Hindi text is never given to the English voice", p2.evaluate("window.__spoken") == [], p2.evaluate("window.__spoken"))
+        before = stats["buffers"]
         p2.click("text=Start exam")
-        try:
-            p2.wait_for_selector("text=this computer has no Hindi voice", timeout=5000)
-            warned = True
-        except Exception:
-            warned = False
-        check("no Hindi voice: exam warns the teacher", warned)
+        p2.wait_for_selector(".exam")
+        end = time.time() + 10
+        while time.time() < end and p2.evaluate("window.__builtinTts.buffers") == before:
+            time.sleep(0.1)
+        check("English-only computer: the exam greeting is spoken by the built-in voice", p2.evaluate("window.__builtinTts.buffers") > before)
+        time.sleep(1)
+        check("English-only computer: no 'no Hindi voice' warning", p2.locator(".voice-issue").count() == 0, p2.inner_text(".exam"))
+        stops = p2.evaluate("window.__builtinTts.stops")
+        p2.keyboard.down("Control")
+        time.sleep(0.15)
+        p2.keyboard.up("Control")
+        time.sleep(0.2)
+        check("English-only computer: a key press stops the built-in voice", p2.evaluate("window.__builtinTts.stops") > stops, p2.evaluate("window.__builtinTts"))
         ctx2.close()
+
+        print("Reading voice: this computer's voice only")
+        ctx4 = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
+        ctx4.add_init_script(FAKES)
+        ctx4.add_init_script("localStorage.setItem('bolke-likho:voice-mode', 'system'); window.__brokenVoice = true;")
+        p4 = ctx4.new_page()
+        p4.on("pageerror", lambda e: errors.append(str(e)))
+        p4.goto(BASE)
+        p4.wait_for_selector("text=Start exam")
+        check("Reading voice select remembers the choice", p4.input_value("select:has(option[value=system])") == "system")
+        p4.click("text=Start exam")
+        try:
+            p4.wait_for_selector(".voice-issue", timeout=12000)
+            banner = True
+        except Exception:
+            banner = False
+        check("system voice mode: a voice that never starts warns the teacher", banner)
+        check("system voice mode: the built-in voice is not used", p4.evaluate("window.__builtinTts.buffers") == 0)
+        ctx4.close()
+
         # ---- Browsers where speech recognition does not work ----------------------
         def speech_ctx(*scripts):
             c = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
