@@ -1,10 +1,40 @@
 // Speech recognition engines behind one small interface, so the engine can be
 // swapped (Chrome built-in today; Sarvam or an offline model later).
 
+/**
+ * Why nothing was recognised. The Web Speech codes, plus:
+ * - "unavailable": recognition could not start, or kept ending at once without
+ *   hearing anything (typical of Chromium browsers without Google's speech service)
+ * - "nothing": it ran, but heard no words
+ */
+export type RecognitionError =
+  | "network"
+  | "not-allowed"
+  | "service-not-allowed"
+  | "language-not-supported"
+  | "audio-capture"
+  | "unavailable"
+  | "aborted"
+  | "no-speech"
+  | "nothing"
+  | "other";
+
 export interface Heard {
   text: string;
   confidence: number; // 0 means "unknown" (Chrome often reports 0)
-  error?: "network" | "not-allowed" | "no-speech" | "other";
+  error?: RecognitionError;
+}
+
+/** Errors a retry will not fix: recognition itself is broken here, not just a quiet moment. */
+export function isFatalRecognitionError(e: RecognitionError | undefined): boolean {
+  return (
+    e === "network" ||
+    e === "not-allowed" ||
+    e === "service-not-allowed" ||
+    e === "language-not-supported" ||
+    e === "audio-capture" ||
+    e === "unavailable"
+  );
 }
 
 export interface Engine {
@@ -26,6 +56,10 @@ const START_TIMEOUT_MS = 2000;
 const FINAL_RESULT_TIMEOUT_MS = 2000;
 /** Restarts allowed in one hold. Enough for minutes of thinking pauses; stops a tight loop if Chrome keeps ending at once. */
 const MAX_RESTARTS = 50;
+/** A session that ends this soon with no words and no error is not a real pause. */
+const QUICK_END_MS = 600;
+/** This many quick empty sessions in a row: the browser has no working speech service. */
+const MAX_QUICK_ENDS = 3;
 
 type SR = any; // the Web Speech API has no bundled TypeScript types
 
@@ -34,28 +68,124 @@ export function webSpeechSupported(): boolean {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
+/** "yes": Chrome/Edge, Hindi works. "maybe": Safari, run the Speech test. "no": recognition will not work. */
+export type BrowserSupport = "yes" | "maybe" | "no";
+
+export interface BrowserInfo {
+  name: string;
+  support: BrowserSupport;
+  /** Kept for older callers: support === "yes". */
+  supported: boolean;
+}
+
+export interface BrowserSignals {
+  ua: string;
+  brands: string[];
+  brave?: boolean;
+  arc?: boolean;
+  hasRecognition: boolean;
+}
+
+const info = (name: string, support: BrowserSupport): BrowserInfo => ({ name, support, supported: support === "yes" });
+
 /**
  * Which browser is this, and does its Web Speech recognition really work for hi-IN?
- * Brave, Opera, Vivaldi and plain Chromium expose webkitSpeechRecognition but it
- * fails (usually with a 'network' error) because they lack Google's speech service.
+ * Only Google Chrome and Microsoft Edge have a speech service behind the API.
+ * Brave, Arc, Dia, Opera, Vivaldi and plain Chromium expose SpeechRecognition but
+ * it fails (usually a 'network' error) because they lack Google's service. They
+ * report a "Chromium" brand without a "Google Chrome" one (Dia: "Not.A/Brand",
+ * "Chromium"). Firefox has no SpeechRecognition at all.
  */
-export function detectBrowser(): { name: string; supported: boolean } {
-  const nav = navigator as any;
-  const ua = navigator.userAgent;
-  const brands: string[] = (nav.userAgentData?.brands ?? []).map((b: any) => String(b.brand));
-  if (nav.brave) return { name: "Brave", supported: false };
-  if (brands.includes("Microsoft Edge") || /Edg\//.test(ua)) return { name: "Microsoft Edge", supported: true };
-  if (brands.includes("Opera") || /OPR\//.test(ua)) return { name: "Opera", supported: false };
-  if (/Vivaldi|YaBrowser|SamsungBrowser/.test(ua)) return { name: "this Chromium-based browser", supported: false };
-  if (/Firefox\//.test(ua)) return { name: "Firefox", supported: false };
+export function classifyBrowser(s: BrowserSignals): BrowserInfo {
+  const { ua, brands } = s;
+  if (s.brave || brands.includes("Brave")) return info("Brave", "no");
+  if (/EdgiOS\//.test(ua)) return info("Microsoft Edge (iPhone/iPad)", s.hasRecognition ? "maybe" : "no");
+  if (/CriOS\//.test(ua)) return info("Google Chrome (iPhone/iPad)", s.hasRecognition ? "maybe" : "no");
+  if (/FxiOS\//.test(ua) || /Firefox\//.test(ua)) return info("Firefox", "no");
+  if (brands.includes("Microsoft Edge") || /Edg\//.test(ua)) return info("Microsoft Edge", s.hasRecognition ? "yes" : "no");
+  if (brands.includes("Opera") || brands.includes("Opera GX") || /OPR\//.test(ua)) return info("Opera", "no");
+  if (s.arc) return info("Arc", "no");
+  if (/Vivaldi/.test(ua)) return info("Vivaldi", "no");
+  if (/YaBrowser|SamsungBrowser|DuckDuckGo/.test(ua)) return info("Chromium-based browser, not Chrome", "no");
   // Headless Google Chrome (automated tests) reports only a "Chromium" brand.
-  if (brands.includes("Google Chrome") || /HeadlessChrome\//.test(ua)) return { name: "Google Chrome", supported: true };
+  if (brands.includes("Google Chrome") || /HeadlessChrome\//.test(ua)) return info("Google Chrome", s.hasRecognition ? "yes" : "no");
   if (/Chrome\//.test(ua)) {
+    // Real Chrome always sends a "Google Chrome" brand. A Chrome-like browser that
+    // sends brands without it (Dia, Arc, Chromium) or says Chromium is not Chrome.
     const chromiumOnly = brands.length > 0 || /Chromium\//.test(ua);
-    return chromiumOnly ? { name: "Chromium", supported: false } : { name: "Google Chrome", supported: true };
+    if (chromiumOnly) return info("Chromium-based browser, not Chrome (e.g. Dia, Arc, Chromium)", "no");
+    return info("Google Chrome", s.hasRecognition ? "yes" : "no");
   }
-  if (/Safari\//.test(ua)) return { name: "Safari", supported: false };
-  return { name: "this browser", supported: false };
+  if (/Safari\//.test(ua) && /Version\//.test(ua)) return info("Safari", s.hasRecognition ? "maybe" : "no");
+  return info("unknown browser", s.hasRecognition ? "maybe" : "no");
+}
+
+export function detectBrowser(): BrowserInfo {
+  const nav = navigator as any;
+  const brands: string[] = (nav.userAgentData?.brands ?? []).map((b: any) => String(b.brand));
+  let arc = false;
+  try {
+    // Arc injects its theme colours as CSS variables on the page.
+    arc = Boolean(getComputedStyle(document.documentElement).getPropertyValue("--arc-palette-title").trim());
+  } catch {
+    /* no DOM */
+  }
+  return classifyBrowser({ ua: navigator.userAgent, brands, brave: Boolean(nav.brave), arc, hasRecognition: webSpeechSupported() });
+}
+
+/** What to tell the teacher when recognition fails, in plain English with the fix. */
+export function recognitionErrorMessage(e: RecognitionError | undefined, browser?: BrowserInfo): string {
+  const elsewhere = "Open this page in Google Chrome or Microsoft Edge.";
+  const notHere = browser && browser.support !== "yes";
+  switch (e) {
+    case "network":
+      return notHere
+        ? `Speech recognition is not available in this browser (${browser!.name}): it has no speech service, so it reports a network error. ${elsewhere}`
+        : "Speech service unreachable (network error). Check the internet connection: Chrome and Edge recognise Hindi on Google's/Microsoft's servers.";
+    case "not-allowed":
+      return notHere
+        ? `The microphone is blocked, or this browser (${browser!.name}) blocks speech recognition. Allow the microphone via the icon in the address bar; if it still fails, open this page in Google Chrome or Microsoft Edge.`
+        : "The microphone is blocked for this page. Click the lock/mic icon in the address bar, allow the microphone, then try again.";
+    case "service-not-allowed":
+      return `This browser blocks its speech recognition service. ${elsewhere}`;
+    case "language-not-supported":
+      return `This browser cannot recognise Hindi (hi-IN). ${elsewhere}`;
+    case "audio-capture":
+      return "No microphone could be used. Plug in a microphone or headset, check it is selected in the system sound settings, then try again.";
+    case "unavailable":
+      return `Speech recognition is not available in this browser${browser ? ` (${browser.name})` : ""}: it stopped at once without listening. ${elsewhere}`;
+    case "aborted":
+      return "Recognition was interrupted (another tab or app may be using speech recognition). Close it and try again.";
+    case "no-speech":
+      return "No speech detected. Speak closer to the microphone, and check the right microphone is selected (mic icon in the address bar).";
+    case "nothing":
+      return "Nothing heard. Speak closer to the microphone and try again.";
+    default:
+      return `Speech recognition failed${e ? ` (${e})` : ""}. Try again; if it keeps failing, open this page in Google Chrome or Microsoft Edge.`;
+  }
+}
+
+/** getUserMedia failures, by DOMException name, in plain English with the fix. */
+export function micErrorMessage(err: unknown): string {
+  const name = (err as { name?: string } | null)?.name ?? "";
+  switch (name) {
+    case "NotAllowedError":
+    case "PermissionDeniedError":
+    case "SecurityError":
+      return "Microphone is blocked. Click the lock/mic icon in the address bar and allow the microphone (on a Mac also check System Settings > Privacy & Security > Microphone).";
+    case "NotFoundError":
+    case "DevicesNotFoundError":
+    case "OverconstrainedError":
+      return "No microphone found. Plug in a microphone or headset (or enable the built-in one), then try again.";
+    case "NotReadableError":
+    case "TrackStartError":
+    case "AbortError":
+      return "The microphone is in use by another app or tab (Zoom, Teams, another browser) or the system blocked it. Close that app, then try again.";
+    case "InsecureContext":
+      return "The microphone needs a secure address. Open the app as http://localhost:3000 or over https.";
+    default:
+      return `The microphone could not be opened${name ? ` (${name})` : ""}. Check it is connected and allowed, then try again.`;
+  }
 }
 
 export class WebSpeechEngine implements Engine {
@@ -72,6 +202,9 @@ export class WebSpeechEngine implements Engine {
   private sessionInterim = "";
   private sessionConf: number[] = [];
   private restarts = 0;
+  private quickEnds = 0;
+  private sessionStart = 0;
+  private sawNoSpeech = false;
   private error: Heard["error"];
   private ended: (() => void) | null = null;
 
@@ -109,6 +242,7 @@ export class WebSpeechEngine implements Engine {
       this.sessionFinal = finals.join(" ");
       this.sessionInterim = interim.join(" ");
       this.sessionConf = conf;
+      if (finals.length || interim.length) this.quickEnds = 0;
       this.onInterim?.(this.currentText());
     };
     rec.onerror = (e: any) => {
@@ -119,16 +253,30 @@ export class WebSpeechEngine implements Engine {
       const map: Record<string, Heard["error"]> = {
         network: "network",
         "not-allowed": "not-allowed",
-        "service-not-allowed": "not-allowed",
+        "service-not-allowed": "service-not-allowed",
+        "language-not-supported": "language-not-supported",
+        "audio-capture": "audio-capture",
         "no-speech": undefined,
         aborted: undefined,
       };
-      if (e.error === "no-speech" && !this.holding) this.error = "no-speech";
-      else this.error = e.error in map ? map[e.error] : "other";
+      const code = String(e?.error ?? "");
+      if (code === "no-speech") this.sawNoSpeech = true;
+      if (code === "no-speech" && !this.holding) this.error = "no-speech";
+      else if (code === "aborted" && !this.holding) this.error = "aborted";
+      else this.error = code in map ? map[code] : "other";
     };
     rec.onend = () => {
       if (this.rec !== rec) return;
       this.active = false;
+      // A session that ended at once, silently and with no words, is not a pause.
+      // Dia, Arc and other Chromium builds without a speech service do this; after a
+      // few in a row, stop instead of restarting in a tight loop and report it.
+      const empty = !this.sessionFinal && !this.sessionInterim;
+      if (this.holding && !this.error && empty && performance.now() - this.sessionStart < QUICK_END_MS) {
+        if (++this.quickEnds >= MAX_QUICK_ENDS) this.error = "unavailable";
+      } else if (!empty) {
+        this.quickEnds = 0;
+      }
       // Keep what this session heard. An interim that Chrome never finalised still
       // counts: she said it.
       this.commitSession();
@@ -137,6 +285,7 @@ export class WebSpeechEngine implements Engine {
       if (this.holding && !this.error && this.restarts < MAX_RESTARTS) {
         this.restarts++;
         try {
+          this.sessionStart = performance.now();
           rec.start();
           this.active = true;
           return;
@@ -187,9 +336,18 @@ export class WebSpeechEngine implements Engine {
     this.sessionInterim = "";
     this.sessionConf = [];
     this.restarts = 0;
+    this.quickEnds = 0;
+    this.sawNoSpeech = false;
     this.error = undefined;
     this.holding = true;
-    const rec = this.create();
+    let rec: SR;
+    try {
+      rec = this.create();
+    } catch {
+      // No SpeechRecognition (Firefox), or the constructor refused: report it on stop().
+      this.error = "unavailable";
+      return Promise.resolve();
+    }
     this.rec = rec;
     return new Promise((resolve) => {
       let done = false;
@@ -212,9 +370,11 @@ export class WebSpeechEngine implements Engine {
       };
       setTimeout(finish, START_TIMEOUT_MS);
       try {
+        this.sessionStart = performance.now();
         rec.start();
         this.active = true;
       } catch {
+        this.error = "unavailable";
         finish();
       }
     });
@@ -223,7 +383,7 @@ export class WebSpeechEngine implements Engine {
   stop(): Promise<Heard> {
     this.holding = false;
     const rec = this.rec;
-    if (!rec) return Promise.resolve({ text: "", confidence: 0 });
+    if (!rec) return Promise.resolve({ text: "", confidence: 0, error: this.error });
     return new Promise((resolve) => {
       let done = false;
       const finish = () => {
@@ -234,7 +394,7 @@ export class WebSpeechEngine implements Engine {
         const text = this.currentText();
         const known = [...this.committedConf, ...this.sessionConf].filter((c) => c > 0);
         const confidence = known.length ? Math.min(...known) : 0;
-        resolve({ text, confidence, error: text ? undefined : (this.error ?? "no-speech") });
+        resolve({ text, confidence, error: text ? undefined : (this.error ?? (this.sawNoSpeech ? "no-speech" : "nothing")) });
         this.detach();
       };
       // Already ended (e.g. after a network error): stop() would not fire onend
@@ -296,6 +456,26 @@ export class SarvamEngine implements Engine {
 /** If the mic track dies (device unplugged), MediaRecorder may never fire 'stop'. */
 const RECORDER_STOP_TIMEOUT_MS = 1500;
 
+/** Containers in order of preference: Chrome/Edge/Firefox record webm/opus, Safari mp4, old Firefox ogg. */
+export const RECORDING_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+
+/** The first container this browser can record, or "" to let MediaRecorder choose. */
+export function pickRecordingType(isSupported?: (t: string) => boolean): string {
+  const test =
+    isSupported ??
+    (typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function"
+      ? (t: string) => MediaRecorder.isTypeSupported(t)
+      : null);
+  if (!test) return "";
+  return RECORDING_TYPES.find((t) => {
+    try {
+      return test(t);
+    } catch {
+      return false;
+    }
+  }) ?? "";
+}
+
 export class Recorder {
   private stream: MediaStream | null = null;
   private mr: MediaRecorder | null = null;
@@ -305,11 +485,16 @@ export class Recorder {
 
   async init(): Promise<void> {
     if (this.stream) return;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      // Only on an insecure address (http://<ip>) or a very old browser.
+      throw Object.assign(new Error("Microphone API unavailable (needs localhost or https)"), { name: "InsecureContext" });
+    }
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
     });
     try {
-      this.ctx = new AudioContext();
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext; // older Safari
+      this.ctx = new Ctx() as AudioContext;
       const src = this.ctx.createMediaStreamSource(this.stream);
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 2048;
@@ -372,9 +557,7 @@ export class Recorder {
     try {
       // Pick a container the browser can really record (Chrome/Edge: webm/opus,
       // Safari: mp4). Passing an unsupported mimeType throws, so test first.
-      const type = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find(
-        (t) => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(t),
-      );
+      const type = pickRecordingType();
       this.mr = type ? new MediaRecorder(this.stream, { mimeType: type }) : new MediaRecorder(this.stream);
       this.mr.ondataavailable = (e) => {
         if (e.data.size) this.chunks.push(e.data);
@@ -394,7 +577,8 @@ export class Recorder {
       const finish = () => {
         if (done) return;
         done = true;
-        resolve(chunks.length ? new Blob(chunks, { type: mr.mimeType || "audio/webm" }) : null);
+        // The Blob keeps the real type (Safari: audio/mp4) so the answer script can play it.
+        resolve(chunks.length ? new Blob(chunks, { type: mr.mimeType || chunks[0].type || "audio/webm" }) : null);
       };
       mr.onstop = finish;
       setTimeout(finish, RECORDER_STOP_TIMEOUT_MS);
