@@ -158,7 +158,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   }, []);
 
   if (!snap) return null;
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, recognitionIssue, micIssue } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -193,6 +193,19 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </span>
         </div>
       </header>
+
+      {micIssue && (
+        <div className="banner speech-issue mic-issue" role="alert">
+          Teacher: {micIssue} Then reload this page; the answers so far are saved. · माइक की समस्या
+        </div>
+      )}
+
+      {recognitionIssue && !micIssue && (
+        <div className="banner speech-issue recognition-issue" role="alert">
+          Teacher: speech recognition is not working. {recognitionIssue.message} Her dictation is still recorded as audio for the answer script.
+          · आवाज़ पहचानना काम नहीं कर रहा
+        </div>
+      )}
 
       {noHindiVoice && (
         <div className="banner voice-issue" role="alert">
