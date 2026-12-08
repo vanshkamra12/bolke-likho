@@ -10,6 +10,8 @@ const fmtTaken = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms
 
 export default function Script({ state, onNewTest }: { state: ExamState; onNewTest: () => void }) {
   const { config } = state;
+  // "New test" deletes the script and every clip, so it asks first.
+  const [confirmNew, setConfirmNew] = useState(false);
   const live = state.segments.filter((s) => !s.deleted);
   const taken = state.startedAt && state.submittedAt ? fmtTaken(state.submittedAt - state.startedAt) : null;
   const openFlags = live.reduce((n, s) => n + s.flags.filter((f) => f.status === "open" || f.status === "unresolved").length, 0);
@@ -23,14 +25,26 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             <span lang="hi">{config.studentName}</span> · {config.testTitle}
           </span>
         </div>
-        <div className="toolbar-actions">
-          <button type="button" className="secondary" onClick={onNewTest}>
-            New test
-          </button>
-          <button type="button" className="primary" onClick={() => window.print()}>
-            Save as PDF / Print
-          </button>
-        </div>
+        {confirmNew ? (
+          <div className="toolbar-actions toolbar-confirm" role="alertdialog" aria-label="Delete this answer script?">
+            <span>Delete this answer script and all its audio from this computer?</span>
+            <button type="button" className="secondary danger" onClick={onNewTest}>
+              Yes, delete
+            </button>
+            <button type="button" className="primary" autoFocus onClick={() => setConfirmNew(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <div className="toolbar-actions">
+            <button type="button" className="secondary" onClick={() => setConfirmNew(true)}>
+              New test
+            </button>
+            <button type="button" className="primary" onClick={() => window.print()}>
+              Save as PDF / Print
+            </button>
+          </div>
+        )}
       </div>
 
       <article className="paper" lang="hi">

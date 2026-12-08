@@ -3,7 +3,7 @@
 // the only edits are ones she confirms herself ("हाँ", or re-saying a word).
 import type { ExamState, Flag, LogEntry, Segment } from "../types";
 import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord, type FlagRef } from "./answer";
-import { dueMinuteAlert, remainingSeconds } from "./clock";
+import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
 import { HELP_TEXT, looksLikeCommand, matchCommand, yesNo, type CommandId, type CommandMatch } from "./commands";
 import { findFlags } from "./flags";
 import { SAY } from "./phrases";
@@ -44,6 +44,15 @@ const TIME_UP_GRACE_MS = 15_000;
 /** Noise must stay high for this many one-second ticks, so a cough does not trigger it. */
 const NOISE_TICKS = 4;
 const NOISE_ALERT_GAP_MS = 180_000;
+/**
+ * When recognition gives no text, a clip at least this long and this big is kept
+ * as an audio-only line (she spoke; the engine failed). Shorter ones are taps.
+ * Without internet the clip is kept at any length, as before.
+ */
+const KEEP_AUDIO_MIN_MS = 1500;
+const KEEP_AUDIO_MIN_BYTES = 4000;
+/** An alert this many seconds after its mark still says "N मिनट"; later it says the real time left. */
+const ALERT_ON_TIME_SEC = 10;
 
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
@@ -55,6 +64,7 @@ export class ExamController {
   private disposed = false;
 
   private listening: HoldKind | null = null;
+  private listeningSince = 0;
   /** True while a finished hold is being recognised and handled. */
   private busy = false;
   /** A key pressed while `busy`; it starts as soon as the previous hold is done. */
@@ -188,8 +198,12 @@ export class ExamController {
     unlockAudio();
     this.recorder.resume();
     this.emit();
-    if (this.state.status === "ready") this.greet();
-    else this.say(SAY.resumed(this.state.current, SAY.timeLeft(this.remainingSec())));
+    if (this.state.status === "ready") return this.greet();
+    // The resume message says the time left, so alerts already passed are not repeated.
+    const sec = this.remainingSec();
+    this.state.announced = passedAlerts(sec, this.state.announced);
+    this.commit();
+    this.say(SAY.resumed(this.state.current, SAY.timeLeft(sec)));
   }
 
   // ---- holding keys -----------------------------------------------------------
@@ -206,6 +220,7 @@ export class ExamController {
     this.recorder.resume();
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
     this.listening = kind;
+    this.listeningSince = Date.now();
     this.interim = "";
     this.emit();
     this.recorder.start();
@@ -213,8 +228,12 @@ export class ExamController {
     if (this.listening === kind) beepListen(); // beep only once the mic is live
   }
 
-  /** `tooShort` holds (< 0.4 s, or cancelled by another key) are thrown away silently. */
-  async endHold(kind: HoldKind, tooShort: boolean) {
+  /**
+   * `tooShort` holds (< 0.4 s, or cancelled by another key) are thrown away silently.
+   * `timedOut`: the screen's safety limit ended a hold whose key is still down (or
+   * whose release was lost); her words are kept and she is told to press again.
+   */
+  async endHold(kind: HoldKind, tooShort: boolean, timedOut = false) {
     if (this.queuedHold === kind && this.listening !== kind) {
       // Released before the mic could open: tell her, rather than lose it silently.
       this.queuedHold = null;
@@ -225,6 +244,7 @@ export class ExamController {
       return;
     }
     if (this.listening !== kind) return;
+    const heldMs = Date.now() - this.listeningSince;
     this.listening = null;
     this.busy = true;
     this.emit();
@@ -234,13 +254,13 @@ export class ExamController {
       if (tooShort) return this.engine.abort();
       const heard = await this.recognise(audio);
       this.interim = "";
-      if (heard.error === "not-allowed") {
-        beepError();
-        this.say(SAY.micBlocked);
-      } else if (kind === "command") {
-        await this.onCommand(heard);
-      } else {
-        await this.onDictation(heard, audio);
+      if (kind === "command") await this.onCommand(heard);
+      else await this.onDictation(heard, audio, heldMs);
+      if (timedOut) {
+        // Said after recognition, so this message can never end up in her answer.
+        this.log("system", `Key held over ${Math.round(heldMs / 1000)} s: hold ended automatically`);
+        this.commit();
+        this.say(SAY.holdTooLong);
       }
     } finally {
       this.busy = false;
@@ -289,7 +309,10 @@ export class ExamController {
 
   private async onCommand(heard: Heard) {
     const text = heard.text.trim();
-    if (!text) return this.say(heard.error === "network" ? SAY.networkLost : SAY.nothingHeard);
+    if (!text) {
+      if (heard.error === "not-allowed") beepError();
+      return this.say(SAY.hearingProblem(heard.error, false));
+    }
     this.log("command", `Heard “${text}”`);
 
     if (this.pending && this.pending.kind !== "flagRetry") return this.answerPending(text);
@@ -454,7 +477,7 @@ export class ExamController {
 
   // ---- dictation --------------------------------------------------------------
 
-  private async onDictation(heard: Heard, audio: Blob | null) {
+  private async onDictation(heard: Heard, audio: Blob | null, heldMs: number) {
     if (this.state.status !== "running") return this.say(SAY.dictateBeforeStart);
     const text = heard.text.trim();
 
@@ -464,8 +487,12 @@ export class ExamController {
     if (this.pending) this.clearPending();
 
     if (!text) {
-      if (heard.error === "network" && audio) return this.keepAudioOnly(audio);
-      return this.say(SAY.nothingHeard);
+      // Never throw away what she said: whatever made recognition fail, keep the clip.
+      const keep =
+        audio && (heard.error === "network" || (heldMs >= KEEP_AUDIO_MIN_MS && audio.size > KEEP_AUDIO_MIN_BYTES));
+      if (heard.error === "not-allowed") beepError();
+      if (keep) return this.keepAudioOnly(audio, heard.error);
+      return this.say(SAY.hearingProblem(heard.error, false));
     }
 
     // She may have held Space instead of Ctrl for a command: ask rather than write it.
@@ -477,11 +504,13 @@ export class ExamController {
     await this.acceptDictation(text, audio, heard.confidence);
   }
 
-  /** Recognition needs the internet; without it, keep her recording so nothing is lost. */
-  private async keepAudioOnly(audio: Blob) {
+  /** Recognition gave no text: keep her recording as an audio-only line so nothing is lost. */
+  private async keepAudioOnly(audio: Blob, error: Heard["error"]) {
     const n = this.state.segments.filter((x) => x.audioOnly).length + 1;
-    await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true);
-    this.say(SAY.audioKept);
+    const why =
+      error === "network" ? "no internet" : error === "not-allowed" ? "microphone or speech service blocked" : "not recognised";
+    await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true, `${why}: audio kept`);
+    this.say(SAY.hearingProblem(error, true));
   }
 
   private async acceptDictation(text: string, audio: Blob | null, confidence: number) {
@@ -495,7 +524,13 @@ export class ExamController {
     return this.checkFlags(seg);
   }
 
-  private async addSegment(words: string[], audio: Blob | null, confidence: number, audioOnly: boolean): Promise<Segment> {
+  private async addSegment(
+    words: string[],
+    audio: Blob | null,
+    confidence: number,
+    audioOnly: boolean,
+    audioOnlyNote = "audio kept",
+  ): Promise<Segment> {
     const s = this.state;
     const seg: Segment = {
       id: newId(),
@@ -508,7 +543,7 @@ export class ExamController {
     };
     if (audio) await saveAudio(seg.id, audio);
     s.segments = [...s.segments, seg];
-    const note = audioOnly ? " (no internet: audio kept)" : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
+    const note = audioOnly ? ` (${audioOnlyNote})` : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
     this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note}`);
     this.commit();
     return seg;
@@ -679,12 +714,13 @@ export class ExamController {
     this.emit();
     if (sec <= 0) return this.onTimeUp();
     // Never talk over her, and stay quiet until her first key press after a reload.
+    // An alert that falls due meanwhile waits and is spoken once she stops.
     if (this.listening || this.busy || this.needsResume) return;
     const alert = dueMinuteAlert(sec, s.config.minutes, s.announced);
     if (alert !== null) {
-      s.announced = [...s.announced, alert];
+      s.announced = passedAlerts(sec, s.announced);
       this.commit();
-      return this.say(SAY.minutesLeft(alert));
+      return this.say(alert * 60 - sec <= ALERT_ON_TIME_SEC ? SAY.minutesLeft(alert) : SAY.timeLeft(sec));
     }
     this.checkNoise();
   }

@@ -3,9 +3,24 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
+import { createHolds } from "../lib/holds";
 import { stopSpeaking } from "../lib/voice";
 
-const MIN_HOLD_MS = 400;
+/** A hold ends by itself after this long, so a lost key release can never leave the mic open. */
+const MAX_HOLD_MS = 120_000;
+/** Sarvam takes at most 30 s of audio per request. */
+const MAX_HOLD_MS_SARVAM = 28_000;
+
+/**
+ * Which exam key this is. Space by `code` or `key` (some layouts report only one).
+ * Cmd+Space (Spotlight) and Alt+Space (window menu) are system shortcuts, not dictation.
+ */
+function kindOf(e: KeyboardEvent, isUp = false): HoldKind | null {
+  if (e.key === "Control") return "command";
+  if (e.code !== "Space" && e.key !== " ") return null;
+  if (!isUp && (e.metaKey || e.altKey)) return null;
+  return "dictate";
+}
 
 /** On-screen legend for the teacher / an observer. The student hears the same list via "मदद". */
 const LEGEND: [string, string][] = [
@@ -44,7 +59,6 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     ctrlRef.current = c;
     const unsub = c.subscribe(setSnap);
     void c.open();
-    rootRef.current?.focus();
     return () => {
       unsub();
       c.dispose();
@@ -71,74 +85,48 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [scrollKey]);
 
+  // The exam area must really have focus, so a screen reader passes Space and Ctrl
+  // to us. It can only take focus once it has rendered (snap is null at first).
+  const hasSnap = snap !== null;
+  useEffect(() => {
+    if (hasSnap) rootRef.current?.focus({ preventScroll: true });
+  }, [hasSnap]);
+
   // Keyboard: hold Space = dictate, hold Ctrl = command.
   useEffect(() => {
-    let held: HoldKind | null = null;
-    let since = 0;
-    let cancelled = false;
-    let swallowUntilUp = false;
-
-    const kindOf = (e: KeyboardEvent): HoldKind | null =>
-      e.code === "Space" ? "dictate" : e.key === "Control" ? "command" : null;
+    const holds = createHolds(
+      () => ctrlRef.current,
+      () =>
+        (window as unknown as { __bolkeMaxHoldMs?: number }).__bolkeMaxHoldMs ||
+        (initial.config.engine === "sarvam" ? MAX_HOLD_MS_SARVAM : MAX_HOLD_MS),
+    );
 
     const down = (e: KeyboardEvent) => {
-      const c = ctrlRef.current;
-      if (!c) return;
+      // An input method is composing (Hindi IMEs use Space to pick a word): not ours.
+      if (e.isComposing || e.keyCode === 229) return;
       const kind = kindOf(e);
       if (kind) e.preventDefault(); // keep Space/Ctrl from screen readers and scrolling
       if (e.repeat) return;
-      if (c.snapshot().needsResume) {
-        swallowUntilUp = true;
-        void c.resume();
-        return;
-      }
+      if (holds.resumeIfNeeded()) return; // any key continues after a reload
       if (e.key === "Escape") {
         stopSpeaking();
         return;
       }
-      if (!kind) {
-        if (held) cancelled = true; // e.g. Ctrl+R: a shortcut, not a command
-        return;
-      }
-      if (held) {
-        // Both keys together: drop this hold, and say why so it is not a silent loss.
-        if (held !== kind && !cancelled) {
-          cancelled = true;
-          c.secondKeyPressed();
-        }
-        return;
-      }
-      held = kind;
-      since = performance.now();
-      cancelled = false;
-      void c.startHold(kind);
+      if (kind) holds.press(kind, e.code);
+      else holds.otherKey(); // e.g. Ctrl+R: a shortcut, not a command
     };
 
     const up = (e: KeyboardEvent) => {
-      const c = ctrlRef.current;
-      const kind = kindOf(e);
+      if (e.isComposing || e.keyCode === 229) return;
+      const kind = kindOf(e, true);
       if (kind) e.preventDefault();
-      if (swallowUntilUp) {
-        swallowUntilUp = false;
-        return;
-      }
-      if (!c || !kind || held !== kind) return;
-      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
-      held = null;
-      void c.endHold(kind, tooShort);
+      holds.release(kind);
     };
 
     // If the window loses focus while a key is held (Alt+Tab, Ctrl+Tab, a system
     // dialog, a screen-reader popup), the keyup never reaches us and the mic would
     // stay open. End the hold as if the key had been released.
-    const release = () => {
-      swallowUntilUp = false;
-      if (!held) return;
-      const kind = held;
-      const tooShort = cancelled || performance.now() - since < MIN_HOLD_MS;
-      held = null;
-      void ctrlRef.current?.endHold(kind, tooShort);
-    };
+    const release = () => holds.releaseAll();
     const onVisibility = () => {
       if (document.hidden) release();
     };
@@ -152,7 +140,10 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
       window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", onVisibility);
+      holds.dispose();
     };
+    // The engine choice is fixed for the mounted exam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!snap) return null;

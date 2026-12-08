@@ -66,13 +66,21 @@ for (const [id, variants] of Object.entries(COMMANDS) as [CommandId, string[]][]
   }
 }
 
+/**
+ * Words that turn a command into its opposite: "मत हटाओ" (don't delete) must never
+ * run "हटाओ", nor even be offered as "did you say हटाओ?".
+ */
+const NEGATIONS = new Set(["मत", "नहीं", "ना", "न", "mat", "not", "dont", "don", "never"].map(normalizeForMatch));
+
 /** Similarity of heard text to one normalised variant, 0..1. */
 function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean): number {
   const target = hasNum ? heardWithHash : heardNorm;
-  let s = similarity(target, variant);
-  // Allow a short filler around the command ("अब प्रश्न दो पढ़ो", "please submit").
   const tTokens = target.split(" ");
   const vTokens = variant.split(" ");
+  // A negation the command itself does not contain ("नहीं" is the "no" command).
+  if (tTokens.some((t) => NEGATIONS.has(t) && !vTokens.includes(t))) return 0;
+  let s = similarity(target, variant);
+  // Allow a short filler around the command ("अब प्रश्न दो पढ़ो", "please submit").
   if (vTokens.every((t) => tTokens.includes(t)) && tTokens.length <= vTokens.length + 2) {
     s = Math.max(s, 0.9);
   }

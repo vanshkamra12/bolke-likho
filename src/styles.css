@@ -265,6 +265,12 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .toolbar-name { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar-actions { display: flex; gap: 10px; flex: none; }
 .toolbar .primary { font-size: 15px; padding: 10px 18px; }
+.toolbar-confirm { align-items: center; font-size: 15px; font-weight: 600; }
+.secondary.danger { color: #b3261e; border-color: #b3261e; }
+
+/* Shown instead of a white screen if the app crashes (main.tsx). */
+.recover { max-width: 640px; margin: 64px auto; padding: 0 24px; }
+.recover h1 { font-size: 24px; }
 
 .paper {
   background: #fff; border: 1px solid var(--line); border-radius: 4px; padding: 48px 56px 40px; margin-top: 16px;

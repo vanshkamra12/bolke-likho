@@ -40,6 +40,16 @@ describe("command matching", () => {
     expect(m.id).toBe("lastLine");
   });
 
+  it("never runs or offers a negated command", () => {
+    for (const heard of ["मत हटाओ", "इसे मत हटाओ", "अभी जमा मत करो", "उत्तर जमा नहीं करो", "don't delete", "do not submit", "मत रिपीट करो"]) {
+      const m = matchCommand(heard);
+      expect(m.decision, heard).toBe("unknown");
+      expect(looksLikeCommand(heard), heard).toBeNull();
+    }
+    // Words that merely start like a negation still match.
+    expect(matchCommand("मतलब प्रश्न दो पढ़ो").id).toBe("readQuestion");
+  });
+
   it("rejects unrelated speech", () => {
     expect(matchCommand("आज मौसम बहुत अच्छा है और धूप निकली है").decision).toBe("unknown");
   });

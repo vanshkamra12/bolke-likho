@@ -1,6 +1,50 @@
+import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { clearState } from "./lib/storage";
 import "./styles.css";
 
+// ?reset clears the saved exam and its audio: the way out if a damaged save
+// still stops the app from opening.
+const params = new URLSearchParams(location.search);
+if (params.has("reset")) {
+  clearState();
+  params.delete("reset");
+  history.replaceState(null, "", location.pathname + (params.toString() ? `?${params}` : "") + location.hash);
+}
+
+/** If the app crashes, show the teacher a way out instead of a white screen. */
+class Recover extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="recover">
+        <h1>BolKe Likho could not open the saved exam</h1>
+        <p>Try reloading the page first. If that does not help, start over: this deletes the saved exam and its audio from this computer.</p>
+        <button type="button" className="secondary" onClick={() => location.reload()}>
+          Reload
+        </button>{" "}
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            void clearState().finally(() => location.reload());
+          }}
+        >
+          Delete saved exam and start over
+        </button>
+      </main>
+    );
+  }
+}
+
 // No StrictMode: it would mount the exam twice in development and open the mic twice.
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <Recover>
+    <App />
+  </Recover>,
+);

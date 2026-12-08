@@ -16,20 +16,49 @@ export function saveState(state: ExamState) {
 
 export function loadState(): ExamState | null {
   try {
-    const raw = localStorage.getItem(STATE_KEY);
-    return raw ? (JSON.parse(raw) as ExamState) : null;
+    return parseSavedState(localStorage.getItem(STATE_KEY));
   } catch {
     return null;
   }
 }
 
-export function clearState() {
+/**
+ * Saved state, or null if it is missing or not in the shape the screens need.
+ * A damaged save (hand-edited, cut short, from an older build) then opens Setup
+ * instead of crashing to a white screen.
+ */
+export function parseSavedState(raw: string | null): ExamState | null {
+  if (!raw) return null;
+  let v: any;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const isStr = (x: unknown) => typeof x === "string";
+  const c = v?.config;
+  const ok =
+    ["ready", "running", "submitted"].includes(v?.status) &&
+    Number.isInteger(v.current) &&
+    c && typeof c === "object" &&
+    isStr(c.studentName) && isStr(c.testTitle) && typeof c.minutes === "number" &&
+    Array.isArray(c.questions) && c.questions.every((q: any) => Number.isInteger(q?.n) && isStr(q.text)) &&
+    Array.isArray(c.glossary) && c.glossary.every((g: any) => isStr(g?.english) && isStr(g.hindi)) &&
+    Array.isArray(v.segments) &&
+    v.segments.every((s: any) => isStr(s?.id) && Number.isInteger(s.q) && Array.isArray(s.words) && s.words.every(isStr) && Array.isArray(s.flags)) &&
+    Array.isArray(v.log);
+  if (!ok) return null;
+  return { ...v, announced: Array.isArray(v.announced) ? v.announced : [] } as ExamState;
+}
+
+/** Clears the saved exam at once; the promise settles once its audio is gone too. */
+export function clearState(): Promise<unknown> {
   try {
     localStorage.removeItem(STATE_KEY);
   } catch {
     /* storage blocked: there is nothing saved to clear */
   }
-  void clearAudio();
+  return clearAudio();
 }
 
 function openDb(): Promise<IDBDatabase> {

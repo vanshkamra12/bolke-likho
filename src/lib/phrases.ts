@@ -19,6 +19,20 @@ export const SAY = {
   nothingHeard: "कुछ सुनाई नहीं दिया, दोबारा बोलिए।",
   networkLost: "इंटरनेट गया। दोबारा कोशिश कीजिए।",
   audioKept: "इंटरनेट गया, आपकी आवाज़ सुरक्षित है।",
+  audioKeptNotWritten: "आवाज़ सुरक्षित है, पर लिखी नहीं गई। चाहें तो दोबारा बोलिए।",
+  audioKeptMicBlocked: "आवाज़ सुरक्षित है, पर लिखी नहीं गई। शिक्षक को बुलाइए।",
+  recognitionFailed: "आवाज़ पहचानने में दिक्कत हुई, दोबारा बोलिए।",
+  /**
+   * The reply when a hold gave no text, one per cause, so "इंटरनेट गया" is only
+   * said when the internet really went. `kept`: her clip was saved as an audio-only line.
+   */
+  hearingProblem(error: "network" | "not-allowed" | "no-speech" | "other" | undefined, kept: boolean): string {
+    if (error === "network") return kept ? SAY.audioKept : SAY.networkLost;
+    if (error === "not-allowed") return kept ? SAY.audioKeptMicBlocked : SAY.micBlocked;
+    if (kept) return SAY.audioKeptNotWritten;
+    return error === "other" ? SAY.recognitionFailed : SAY.nothingHeard;
+  },
+  holdTooLong: "माइक बंद हो गया। बटन छोड़कर फिर दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
   oneKeyOnly: "एक बार में एक ही बटन दबाइए।",
 

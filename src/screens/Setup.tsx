@@ -1,5 +1,5 @@
 // Teacher's setup screen (sighted teacher, English UI).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { EngineKind, ExamConfig } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
 import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
@@ -37,6 +37,10 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [baseline, setBaseline] = useState<number | undefined>();
   const [speechMsg, setSpeechMsg] = useState("");
   const [speechBusy, setSpeechBusy] = useState(false);
+  // The speech test still running, if any. It is stopped when the exam starts, or
+  // its recogniser (which restarts itself) would fight the exam's for the mic.
+  const speechTestRef = useRef<WebSpeechEngine | null>(null);
+  useEffect(() => () => speechTestRef.current?.abort(), []);
 
   useEffect(() => {
     (async () => {
@@ -86,11 +90,15 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
     unlockAudio();
     setSpeechBusy(true);
     const eng = new WebSpeechEngine();
+    speechTestRef.current = eng;
     eng.onInterim = (t) => setSpeechMsg(`Hearing: ${t}`);
     setSpeechMsg("Starting…");
     await eng.start();
+    if (speechTestRef.current !== eng) return; // stopped: the exam has started
     setSpeechMsg("Listening for 5 seconds… say a Hindi sentence now.");
     await new Promise((r) => setTimeout(r, 5000));
+    if (speechTestRef.current !== eng) return;
+    speechTestRef.current = null;
     const heard = await eng.stop();
     setSpeechBusy(false);
     if (heard.text) {
@@ -106,6 +114,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   };
 
   const begin = () => {
+    speechTestRef.current?.abort();
+    speechTestRef.current = null;
     unlockAudio(); // this click lets the app speak and beep
     onStart(
       {

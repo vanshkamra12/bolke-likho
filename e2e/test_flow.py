@@ -25,10 +25,12 @@ CHROME = os.environ.get("CHROME_PATH")  # optional: use an installed Chrome
 os.makedirs(ART, exist_ok=True)
 
 FAKES = r"""
-window.__queue = []; window.__spoken = []; window.__speechError = null; window.__conf = 0.92;
+window.__queue = []; window.__spoken = []; window.__speechError = null; window.__conf = 0.92; window.__live = 0;
 class FakeRecognition {
-  start() { setTimeout(() => { this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart(); }, 40); }
+  start() { this._on = true; window.__live++; setTimeout(() => { this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart(); }, 40); }
+  _off() { if (this._on) { this._on = false; window.__live--; } }
   stop() {
+    this._off();
     const text = window.__queue.shift() || "";
     setTimeout(() => {
       if (text) {
@@ -41,7 +43,7 @@ class FakeRecognition {
       this.onend && this.onend();
     }, window.__stopDelay || 40);
   }
-  abort() { window.__queue.shift(); this.onend && this.onend(); }
+  abort() { this._off(); window.__queue.shift(); this.onend && this.onend(); }
 }
 window.SpeechRecognition = FakeRecognition;
 window.webkitSpeechRecognition = FakeRecognition;
@@ -186,9 +188,17 @@ def main():
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
+        # Start pressed while a second speech test is still listening: the test must stop.
+        page.click("text=Speech test")
         page.click("text=Start exam")
         # The greeting is spoken in parts, so wait for the part that names the keys.
         check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस"), spoken())
+        time.sleep(0.3)
+        check("Setup speech test stopped when the exam started", page.evaluate("window.__live") == 0,
+              page.evaluate("window.__live"))
+        check("exam area has keyboard focus",
+              page.evaluate("document.activeElement && document.activeElement.classList.contains('exam')"),
+              page.evaluate("document.activeElement && document.activeElement.className"))
         page.screenshot(path=f"{ART}/2-exam-ready.png")
 
         # Reload before the exam starts: Chrome blocks speech without a gesture, so
@@ -255,6 +265,25 @@ def main():
         page.evaluate("window.__speechError = null")
         command("इसे हटाओ", "हटा दिया")
 
+        # Any other recognition failure: a short tap gets its own message (not "इंटरनेट
+        # गया") and writes nothing; a real hold keeps her audio as a line.
+        before = page.inner_text(".answer")
+        page.evaluate("window.__speechError = 'other'")
+        dictate("", "आवाज़ पहचानने में दिक्कत हुई")
+        check("recognition error is not called 'no internet'", "इंटरनेट" not in spoken(), spoken())
+        check("short failed hold writes nothing", page.inner_text(".answer") == before)
+        page.evaluate("window.__spoken = []")
+        hold(" ", None, ms=1700)
+        check("failed long hold keeps her audio", wait_spoken("आवाज़ सुरक्षित है, पर लिखी नहीं गई"), spoken())
+        check("audio-only line shown", "[ऑडियो" in page.inner_text(".answer"), page.inner_text(".answer"))
+        page.evaluate("window.__speechError = null")
+        command("इसे हटाओ", "हटा दिया: [ऑडियो")
+
+        # "मत हटाओ" (don't delete) must not delete.
+        before = page.inner_text(".answer")
+        command("मत हटाओ", "समझ नहीं आया")
+        check("'मत हटाओ' deletes nothing", page.inner_text(".answer") == before)
+
         # Focus lost while Space is held (Alt+Tab, a popup): the hold must end and
         # what she said must be kept, not left listening forever.
         page.evaluate("window.__spoken = []")
@@ -266,6 +295,39 @@ def main():
         check("not stuck listening after blur", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
         page.keyboard.up(" ")
         command("इसे हटाओ", "हटा दिया: पत्तियाँ हरी")
+
+        # Space's release lost with no blur (an OS shortcut, a screen reader): pressing
+        # Space again ends the lost hold, keeps its words, and starts a new one.
+        page.evaluate("window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "खोया हुआ पहला वाक्य")
+        page.evaluate("t => window.__queue.push(t)", "खोया हुआ दूसरा वाक्य")
+        page.keyboard.down(" ")
+        time.sleep(0.65)
+        page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))")
+        time.sleep(1.2)
+        page.keyboard.up(" ")
+        end = time.time() + 6
+        while time.time() < end and "खोया हुआ दूसरा" not in page.inner_text(".answer"):
+            time.sleep(0.1)
+        ans = page.inner_text(".answer")
+        check("re-pressing a stuck Space keeps both holds", "खोया हुआ पहला" in ans and "खोया हुआ दूसरा" in ans, ans)
+
+        # A key stuck down past the safety limit: the hold ends by itself, her words
+        # are kept, she is told, and the next press works.
+        page.evaluate("window.__bolkeMaxHoldMs = 1500")
+        page.evaluate("window.__spoken = []")
+        page.evaluate("t => window.__queue.push(t)", "अटका हुआ वाक्य")
+        page.keyboard.down(" ")
+        check("stuck key: hold ends by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
+        check("stuck key: words kept", "अटका हुआ वाक्य" in page.inner_text(".answer"))
+        check("stuck key: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
+        page.keyboard.up(" ")
+        page.evaluate("window.__bolkeMaxHoldMs = 0")
+        dictate("उसके बाद का वाक्य", "प्रश्न 1 में लिख लिया")
+        command("इसे हटाओ", "हटा दिया: उसके बाद")
+        command("इसे हटाओ", "हटा दिया: अटका हुआ")
+        command("इसे हटाओ", "हटा दिया: खोया हुआ दूसरा")
+        command("इसे हटाओ", "हटा दिया: खोया हुआ पहला")
 
         # A key pressed while the previous hold is still being processed is not lost.
         page.evaluate("window.__stopDelay = 700")
@@ -373,6 +435,32 @@ def main():
         page.emulate_media(media="print")
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
+
+        # "New test" deletes the script and its audio, so it must ask first.
+        page.click("text=New test")
+        check("New test asks before deleting", page.is_visible("text=Delete this answer script"))
+        page.click("text=Cancel")
+        check("Cancel keeps the script", page.is_visible(".paper") and page.is_visible("text=New test"))
+        page.click("text=New test")
+        page.click("text=Yes, delete")
+        page.wait_for_selector("text=Start exam")
+        check("Yes, delete returns to Setup with nothing saved",
+              page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None)
+
+        # A damaged save opens Setup instead of a white screen.
+        for bad in ['{"status":"running"}', "{not json", '{"status":"running","config":{},"segments":5}']:
+            page.evaluate("v => localStorage.setItem('bolke-likho:state:v1', v)", bad)
+            page.reload()
+            ok = True
+            try:
+                page.wait_for_selector("text=Start exam", timeout=5000)
+            except Exception:
+                ok = False
+            check(f"damaged save opens Setup: {bad[:25]}", ok)
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        check("?reset clears the saved exam",
+              page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None and "reset" not in page.url, page.url)
         check("no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
 

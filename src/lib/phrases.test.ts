@@ -8,6 +8,21 @@ describe("spoken phrases", () => {
     expect(SAY.submitSummary(3, [])).toMatch(/^3 प्रश्नों के उत्तर। जमा करने/);
   });
 
+  it("gives each hearing problem its own reply", () => {
+    expect(SAY.hearingProblem("network", true)).toBe(SAY.audioKept);
+    expect(SAY.hearingProblem("network", false)).toBe(SAY.networkLost);
+    expect(SAY.hearingProblem("not-allowed", false)).toBe(SAY.micBlocked);
+    expect(SAY.hearingProblem("not-allowed", true)).toBe(SAY.audioKeptMicBlocked);
+    expect(SAY.hearingProblem("other", true)).toBe(SAY.audioKeptNotWritten);
+    expect(SAY.hearingProblem("other", false)).toBe(SAY.recognitionFailed);
+    expect(SAY.hearingProblem("no-speech", false)).toBe(SAY.nothingHeard);
+    expect(SAY.hearingProblem(undefined, false)).toBe(SAY.nothingHeard);
+    // "इंटरनेट" only when the internet really went.
+    for (const e of ["not-allowed", "no-speech", "other", undefined] as const) {
+      expect(SAY.hearingProblem(e, true) + SAY.hearingProblem(e, false)).not.toMatch(/इंटरनेट/);
+    }
+  });
+
   it("uses है for one question and हैं for more", () => {
     expect(SAY.noSuchQuestion(4, 1)).toBe("प्रश्न 4 नहीं है। कुल 1 प्रश्न है।");
     expect(SAY.noSuchQuestion(4, 3)).toBe("प्रश्न 4 नहीं है। कुल 3 प्रश्न हैं।");

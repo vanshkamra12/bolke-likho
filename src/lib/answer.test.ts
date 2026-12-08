@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Flag, Segment } from "../types";
 import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord } from "./answer";
-import { dueMinuteAlert, remainingSeconds } from "./clock";
+import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
 import { SAY } from "./phrases";
 
 const flag = (index: number, status: Flag["status"]): Flag => ({ index, word: "x", status, misses: 0 });
@@ -58,17 +58,26 @@ describe("exam clock", () => {
     expect(remainingSeconds(10, t0, t0 + 700_000)).toBe(0);
   });
 
-  it("gives each minutes-left alert once, near its mark", () => {
+  it("gives each minutes-left alert once, from its mark", () => {
+    expect(dueMinuteAlert(301, 10, [])).toBeNull();
     expect(dueMinuteAlert(300, 10, [])).toBe(5);
     expect(dueMinuteAlert(285, 10, [])).toBe(5);
     expect(dueMinuteAlert(300, 10, [5])).toBeNull();
-    expect(dueMinuteAlert(260, 10, [])).toBeNull(); // window passed while she was speaking
     expect(dueMinuteAlert(60, 10, [5])).toBe(1);
+  });
+
+  it("does not lose an alert that fell due while she was speaking", () => {
+    expect(dueMinuteAlert(260, 10, [])).toBe(5); // she held Space from 5:10 to 4:20 left
+    // Both marks passed meanwhile: only the later one is given, and both are then done.
+    expect(dueMinuteAlert(50, 10, [])).toBe(1);
+    expect(passedAlerts(50, [])).toEqual([5, 1]);
+    expect(dueMinuteAlert(50, 10, passedAlerts(50, []))).toBeNull();
   });
 
   it("skips alerts that are not shorter than the exam", () => {
     expect(dueMinuteAlert(300, 5, [])).toBeNull();
     expect(dueMinuteAlert(60, 5, [])).toBe(1);
+    expect(dueMinuteAlert(60, 1, [])).toBeNull();
   });
 
   it("says the time left in Hindi", () => {
