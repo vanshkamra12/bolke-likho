@@ -1,6 +1,6 @@
 // Teacher's setup screen (sighted teacher, English UI).
 import { useEffect, useRef, useState } from "react";
-import type { EngineKind, ExamConfig } from "../types";
+import type { EngineKind, ExamConfig, VoiceMode } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
 import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
@@ -31,6 +31,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [paper, setPaper] = useState(DEMO_PAPER);
   const [glossary, setGlossary] = useState(DEMO_GLOSSARY);
   const [engine, setEngine] = useState<EngineKind>("webspeech");
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>("self");
   const [checks, setChecks] = useState<Checks | null>(null);
   const [micMsg, setMicMsg] = useState("");
   const [micLevel, setMicLevel] = useState<string | undefined>(); // tooltip only
@@ -126,6 +127,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
         questions,
         glossary: parseGlossary(glossary),
         engine,
+        voiceMode,
       },
       baseline,
     );
@@ -250,10 +252,34 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 </option>
               </select>
             </label>
+            {/* Browsers cannot tell whether a screen reader is running, so the teacher chooses. */}
+            <fieldset className="voice-mode">
+              <legend>How the student hears the app</legend>
+              <label>
+                <input type="radio" name="voiceMode" value="self" checked={voiceMode === "self"} onChange={() => setVoiceMode("self")} />
+                <span>
+                  <strong>Self-voicing</strong>: the app speaks in this computer&apos;s Hindi voice. For students who don&apos;t use a screen reader.
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="voiceMode"
+                  value="screenreader"
+                  checked={voiceMode === "screenreader"}
+                  onChange={() => setVoiceMode("screenreader")}
+                />
+                <span>
+                  <strong>Screen-reader mode</strong>: replies go to her screen reader (NVDA, JAWS), which reads them in its own voice. Turn on its
+                  automatic language switching with a Hindi voice. <strong>Wired headphones required</strong>, or the screen reader&apos;s speech can
+                  end up in her answer.
+                </span>
+              </label>
+            </fieldset>
           </section>
 
           <section className="card step start" aria-labelledby="step4">
-            <StepHead n={4} id="step4" title="Hand over to the student" sub="The app greets her by name and explains both keys aloud in Hindi." />
+            <StepHead n={4} id="step4" title="Hand over to the student" sub="The app greets her by name and explains the keys aloud in Hindi." />
             <div className="start-row">
               <button type="button" className="primary" onClick={begin} disabled={!questions.length || !minutesValid || blocked}>
                 Start exam
@@ -264,7 +290,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
               <p className="hint">
                 {startHint ?? (
                   <>
-                    Then hand the laptop to the student. She holds <kbd>Space</kbd> to dictate and <kbd>Ctrl</kbd> to give commands.
+                    Then hand the laptop to the student. She presses <kbd>Space</kbd> to start and stop dictating, and <kbd>Enter</kbd> to give a
+                    command.
                   </>
                 )}
               </p>
@@ -306,21 +333,25 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 <dt>
                   <kbd>Space</kbd>
                 </dt>
-                <dd>Hold and speak to write the answer.</dd>
+                <dd>Press, speak the answer, press again.</dd>
               </div>
               <div>
                 <dt>
-                  <kbd>Ctrl</kbd>
+                  <kbd>Enter</kbd>
                 </dt>
                 <dd>
-                  Hold and speak a command, e.g. <span lang="hi">“अगला प्रश्न”</span>.
+                  Press and speak a command, e.g. <span lang="hi">“अगला प्रश्न”</span>. It ends by itself when she stops speaking.
                 </dd>
               </div>
               <div>
                 <dt>
-                  <kbd>Esc</kbd>
+                  <kbd>F2</kbd>
                 </dt>
-                <dd>Stop the voice that is reading aloud.</dd>
+                <dd>Where am I: question, lines written, time left.</dd>
+              </div>
+              <div>
+                <dt>Any other key</dt>
+                <dd>Stops the voice that is reading aloud. Ctrl is left to her screen reader.</dd>
               </div>
             </dl>
             <p className="hint">She hears a short confirmation after each answer and can ask for it to be read back. A doubtful word changes only if she confirms it.</p>

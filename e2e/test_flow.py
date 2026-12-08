@@ -26,8 +26,21 @@ os.makedirs(ART, exist_ok=True)
 
 FAKES = r"""
 window.__queue = []; window.__spoken = []; window.__speechError = null; window.__conf = 0.92; window.__live = 0;
+window.__rates = []; window.__cancels = 0;
 class FakeRecognition {
-  start() { this._on = true; window.__live++; setTimeout(() => { this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart(); }, 40); }
+  start() {
+    this._on = true; window.__live++;
+    setTimeout(() => {
+      this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart();
+      // Like Chrome, hear the words while listening (a final result after she pauses),
+      // so a command can end by itself. stop() delivers the same words again.
+      const text = window.__queue[0];
+      if (text && this._on) {
+        const result = [{ transcript: text, confidence: window.__conf }]; result.isFinal = true;
+        this.onresult && this.onresult({ resultIndex: 0, results: [result] });
+      }
+    }, 40);
+  }
   _off() { if (this._on) { this._on = false; window.__live--; } }
   stop() {
     this._off();
@@ -54,11 +67,11 @@ Object.defineProperty(window, "speechSynthesis", { value: {
   speaking: false,
   getVoices: () => [voice],
   speak(u) {
-    if (u.text.trim()) window.__spoken.push(u.text);
+    if (u.text.trim()) { window.__spoken.push(u.text); window.__rates.push([u.text, u.rate]); }
     this._cur = u;
     u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
   },
-  cancel() { const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
+  cancel() { window.__cancels++; const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
   onvoiceschanged: null,
 }});
 """
@@ -143,12 +156,25 @@ def main():
                 time.sleep(0.05)
             return False
 
-        def hold(key, text=None, ms=650):
+        def say_next(text):
+            page.evaluate("t => window.__queue.push(t)", text)
+
+        def speak_answer(text=None, ms=1000):
+            """Tap Space, speak for `ms`, tap Space again."""
             if text is not None:
-                page.evaluate("t => window.__queue.push(t)", text)
-            page.keyboard.down(key)
+                say_next(text)
+            page.keyboard.press(" ")
             time.sleep(ms / 1000)
-            page.keyboard.up(key)
+            page.keyboard.press(" ")
+
+        def give_command(text=None):
+            """Tap Enter and speak; the command ends by itself when she stops."""
+            if text is not None:
+                say_next(text)
+            page.keyboard.press("Enter")
+
+        def live_text():
+            return page.evaluate("document.getElementById('sr-live').textContent")
 
         def in_view(selector):
             time.sleep(0.8)  # let the smooth scroll finish
@@ -160,13 +186,13 @@ def main():
 
         def command(text, expect):
             page.evaluate("window.__spoken = []")
-            hold("Control", text)
+            give_command(text)
             ok = wait_spoken(expect)
-            check(f'Ctrl "{text}" -> "{expect}"', ok, spoken())
+            check(f'Enter "{text}" -> "{expect}"', ok, spoken())
 
         def dictate(text, expect):
             page.evaluate("window.__spoken = []")
-            hold(" ", text)
+            speak_answer(text)
             ok = wait_spoken(expect)
             check(f'Space "{text[:30]}…" -> "{expect}"', ok, spoken())
 
@@ -192,12 +218,16 @@ def main():
         page.click("text=Speech test")
         page.click("text=Start exam")
         # The greeting is spoken in parts, so wait for the part that names the keys.
-        check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस"), spoken())
+        check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस") and wait_spoken("एंटर"), spoken())
         time.sleep(0.3)
         check("Setup speech test stopped when the exam started", page.evaluate("window.__live") == 0,
               page.evaluate("window.__live"))
+        check("role=application covers the exam only, with the live region inside",
+              page.evaluate("document.querySelectorAll('[role=application]').length === 1"
+                            " && !document.querySelector('[role=application] .exam-foot')"
+                            " && !!document.querySelector('[role=application] #sr-live[aria-live]')"))
         check("exam area has keyboard focus",
-              page.evaluate("document.activeElement && document.activeElement.classList.contains('exam')"),
+              page.evaluate("document.activeElement && document.activeElement.classList.contains('exam-app')"),
               page.evaluate("document.activeElement && document.activeElement.className"))
         page.screenshot(path=f"{ART}/2-exam-ready.png")
 
@@ -208,7 +238,7 @@ def main():
         page.keyboard.press("a")
         check("reload while 'ready': first key press greets her", wait_spoken("नमस्ते सीमा"), spoken())
 
-        dictate("कुछ भी", "पहले कंट्रोल दबाकर बोलिए")
+        dictate("कुछ भी", "पहले एंटर दबाकर बोलिए")
         command("परीक्षा शुरू करो", "3 प्रश्न, 10 मिनट")
         check("question 1 read automatically", wait_spoken("प्रश्न 1। प्रकाश संश्लेषण"))
 
@@ -219,14 +249,20 @@ def main():
         command("वापस लाओ", "वापस आ गया")
         command("पूरा उत्तर सुनाओ", "हिस्सा 2। दूसरा कारण")
 
+        # Pressing the key twice quickly with nothing said is a cancel: silent.
         page.evaluate("window.__spoken = []")
-        hold("Control", "अगला प्रश्न", ms=200)  # too short: must be ignored
-        time.sleep(0.6)
-        check("hold under 0.4 s is ignored", spoken() == "", spoken())
+        speak_answer(None, ms=200)
+        time.sleep(0.8)
+        check("Space twice fast, nothing said: silent", spoken() == "", spoken())
+        page.keyboard.press("Enter")
+        time.sleep(0.2)
+        page.keyboard.press("Enter")
+        time.sleep(0.8)
+        check("Enter twice fast, nothing said: silent", spoken() == "", spoken())
 
         command("आज मौसम बहुत अच्छा है और धूप निकली है", "समझ नहीं आया")
         page.evaluate("window.__spoken = []")
-        hold("Control", "आखरी लाइन सुना")  # half-understood: runs, or asks to confirm
+        give_command("आखरी लाइन सुना")  # half-understood: runs, or asks to confirm
         ok = wait_spoken("क्या आपने कहा: आखिरी लाइन") or wait_spoken("दूसरा कारण चर्बी")
         check("near-miss command runs or is confirmed", ok, spoken())
         if "क्या आपने कहा" in spoken():
@@ -273,7 +309,7 @@ def main():
         check("recognition error is not called 'no internet'", "इंटरनेट" not in spoken(), spoken())
         check("short failed hold writes nothing", page.inner_text(".answer") == before)
         page.evaluate("window.__spoken = []")
-        hold(" ", None, ms=1700)
+        speak_answer(None, ms=1700)
         check("failed long hold keeps her audio", wait_spoken("आवाज़ सुरक्षित है, पर लिखी नहीं गई"), spoken())
         check("audio-only line shown", "[ऑडियो" in page.inner_text(".answer"), page.inner_text(".answer"))
         page.evaluate("window.__speechError = null")
@@ -284,78 +320,73 @@ def main():
         command("मत हटाओ", "समझ नहीं आया")
         check("'मत हटाओ' deletes nothing", page.inner_text(".answer") == before)
 
-        # Focus lost while Space is held (Alt+Tab, a popup): the hold must end and
-        # what she said must be kept, not left listening forever.
+        # Focus lost while she dictates (Alt+Tab, a popup): listening must end and what
+        # she said must be kept, not left listening forever.
         page.evaluate("window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "पत्तियाँ हरी होती हैं")
-        page.keyboard.down(" ")
-        time.sleep(0.65)
+        say_next("पत्तियाँ हरी होती हैं")
+        page.keyboard.press(" ")
+        time.sleep(0.9)
         page.evaluate("window.dispatchEvent(new Event('blur'))")
-        check("window blur ends the hold and keeps the words", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        check("window blur ends listening and keeps the words", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
         check("not stuck listening after blur", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
-        page.keyboard.up(" ")
         command("इसे हटाओ", "हटा दिया: पत्तियाँ हरी")
 
-        # Space's release lost with no blur (an OS shortcut, a screen reader): pressing
-        # Space again ends the lost hold, keeps its words, and starts a new one.
+        # Enter during a dictation ends the dictation; it does not start a command.
         page.evaluate("window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "खोया हुआ पहला वाक्य")
-        page.evaluate("t => window.__queue.push(t)", "खोया हुआ दूसरा वाक्य")
-        page.keyboard.down(" ")
-        time.sleep(0.65)
-        page.evaluate("window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }))")
-        time.sleep(1.2)
-        page.keyboard.up(" ")
-        end = time.time() + 6
-        while time.time() < end and "खोया हुआ दूसरा" not in page.inner_text(".answer"):
-            time.sleep(0.1)
-        ans = page.inner_text(".answer")
-        check("re-pressing a stuck Space keeps both holds", "खोया हुआ पहला" in ans and "खोया हुआ दूसरा" in ans, ans)
+        say_next("एंटर से खत्म हुआ वाक्य")
+        page.keyboard.press(" ")
+        time.sleep(0.9)
+        page.keyboard.press("Enter")
+        check("Enter ends a dictation and keeps it", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        time.sleep(0.3)
+        check("Enter ending a dictation starts no command",
+              "सुन रहा है" not in page.inner_text(".mic") and "एंटर से खत्म" in page.inner_text(".answer"), page.inner_text(".mic"))
+        command("इसे हटाओ", "हटा दिया: एंटर से खत्म")
 
-        # A key stuck down past the safety limit: the hold ends by itself, her words
-        # are kept, she is told, and the next press works.
-        page.evaluate("window.__bolkeMaxHoldMs = 1500")
+        # A dictation that reaches its limit (180 s; shortened here) ends by itself, her
+        # words are kept, she is told, and the next Space works.
+        page.evaluate("window.__bolkeMaxListenMs = 1500")
         page.evaluate("window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "अटका हुआ वाक्य")
-        page.keyboard.down(" ")
-        check("stuck key: hold ends by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
-        check("stuck key: words kept", "अटका हुआ वाक्य" in page.inner_text(".answer"))
-        check("stuck key: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
-        page.keyboard.up(" ")
-        page.evaluate("window.__bolkeMaxHoldMs = 0")
+        say_next("बहुत देर तक बोला वाक्य")
+        page.keyboard.press(" ")
+        check("dictation limit: mic closes by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
+        check("dictation limit: words kept", "बहुत देर तक बोला" in page.inner_text(".answer"))
+        check("dictation limit: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
+        # A command with nothing said ends by itself too (8 s; shortened here).
+        page.evaluate("window.__spoken = []")
+        page.keyboard.press("Enter")
+        check("command with nothing said ends by itself", wait_spoken("कुछ सुनाई नहीं दिया"), spoken())
+        page.evaluate("window.__bolkeMaxListenMs = 0")
         dictate("उसके बाद का वाक्य", "प्रश्न 1 में लिख लिया")
         command("इसे हटाओ", "हटा दिया: उसके बाद")
-        command("इसे हटाओ", "हटा दिया: अटका हुआ")
-        command("इसे हटाओ", "हटा दिया: खोया हुआ दूसरा")
-        command("इसे हटाओ", "हटा दिया: खोया हुआ पहला")
+        command("इसे हटाओ", "हटा दिया: बहुत देर")
 
-        # A key pressed while the previous hold is still being processed is not lost.
+        # Space pressed while the previous answer is still being processed is not lost.
         page.evaluate("window.__stopDelay = 700")
         page.evaluate("window.__spoken = []")
-        hold(" ", "पहला हिस्सा", ms=500)
-        hold(" ", "दूसरा हिस्सा", ms=1600)
+        speak_answer("पहला हिस्सा", ms=900)
+        speak_answer("दूसरा हिस्सा", ms=1600)
         page.evaluate("window.__stopDelay = 0")
         end = time.time() + 6
         while time.time() < end and "दूसरा हिस्सा" not in page.inner_text(".answer"):
             time.sleep(0.1)
         ok = "पहला हिस्सा" in page.inner_text(".answer") and "दूसरा हिस्सा" in page.inner_text(".answer")
         time.sleep(0.3)
-        check("hold pressed during processing still records", ok, page.inner_text(".answer"))
+        check("Space pressed during processing still records", ok, page.inner_text(".answer"))
         command("इसे हटाओ", "हटा दिया: दूसरा हिस्सा")
         command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
 
-        # Space held, then Ctrl pressed: the hold is dropped, and she is told why.
+        # F2 (or "मैं कहाँ हूँ"): question, lines and time left.
         page.evaluate("window.__spoken = []")
-        page.evaluate("t => window.__queue.push(t)", "दोनों बटन वाला वाक्य")
-        page.keyboard.down(" ")
+        page.keyboard.press("F2")
+        check("F2 says where she is", wait_spoken("प्रश्न 1, कुल 3।") and wait_spoken("बचे हैं"), spoken())
+        command("मैं कहाँ हूँ", "प्रश्न 1, कुल 3।")
+
+        # Ctrl belongs to the screen reader: the app does nothing with it.
+        page.evaluate("window.__spoken = []")
+        page.keyboard.press("Control")
         time.sleep(0.5)
-        page.keyboard.down("Control")
-        time.sleep(0.2)
-        page.keyboard.up("Control")
-        page.keyboard.up(" ")
-        check("both keys at once: told to press one key", wait_spoken("एक बार में एक ही बटन"), spoken())
-        time.sleep(0.4)
-        check("both keys at once: nothing written", "दोनों बटन" not in page.inner_text(".answer"))
+        check("Ctrl alone does nothing", spoken() == "" and "सुन रहा है" not in page.inner_text(".mic"), spoken())
 
         # A long answer must not push the newest line and the reply bar off screen.
         for i in range(4):
@@ -371,24 +402,49 @@ def main():
         command("दोहराओ", "यह 1857 में होता है")
         command("मदद", "आदेश हैं")
 
+        # Any line of the answer by number; undo still works.
+        command("लाइन 1 सुनाओ", "लाइन 1। पौधे क्लोरोफिल")
+        command("लाइन 2 हटाओ", "हटा दिया: यह 1857")
+        command("वापस लाओ", "वापस आ गया")
+        command("लाइन 9 सुनाओ", "लाइन 9 नहीं है। इस प्रश्न में 2 लाइनें हैं")
+        command("लाइन 2 मत हटाओ", "समझ नहीं आया")
+
+        # Speaking speed.
+        command("तेज़ बोलो", "तेज़ कर दिया")
+        rate = page.evaluate("(window.__rates.filter(r => r[0].includes('तेज़ कर दिया')).pop() || [])[1]")
+        check("'तेज़ बोलो' speaks faster", rate is not None and rate > 1.0, rate)
+        command("धीरे बोलो", "धीरे कर दिया")
+        rate = page.evaluate("(window.__rates.filter(r => r[0].includes('धीरे कर दिया')).pop() || [])[1]")
+        check("'धीरे बोलो' back to normal speed", rate is not None and abs(rate - 0.9) < 0.01, rate)
+
         # She can interrupt a long reply at any moment.
         page.evaluate("window.__slowSpeech = true")
-        command("मदद", "उत्तर बोलने के लिए")
+        command("मदद", "उत्तर लिखवाने के लिए")
         time.sleep(0.3)
         page.evaluate("window.__spoken = []")
-        hold("Control", "कितना समय बचा है")
+        give_command("कितना समय बचा है")
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a long reply", wait_spoken("बचे हैं"), spoken())
 
         # The same for "दोहराओ" replaying a long reply.
         page.evaluate("window.__slowSpeech = true")
-        command("मदद", "उत्तर बोलने के लिए")
-        command("दोहराओ", "उत्तर बोलने के लिए")
+        command("मदद", "उत्तर लिखवाने के लिए")
+        command("दोहराओ", "उत्तर लिखवाने के लिए")
         time.sleep(0.3)
         page.evaluate("window.__spoken = []")
-        hold("Control", "कितना समय बचा है")
+        give_command("कितना समय बचा है")
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
+
+        # Any other key silences the app.
+        page.evaluate("window.__slowSpeech = true")
+        command("मदद", "उत्तर लिखवाने के लिए")
+        time.sleep(0.3)
+        cancels = page.evaluate("window.__cancels")
+        page.keyboard.press("k")
+        time.sleep(0.2)
+        page.evaluate("window.__slowSpeech = false")
+        check("any other key silences the app", page.evaluate("window.__cancels") > cancels)
         page.screenshot(path=f"{ART}/3-exam-running.png")
 
         print("Reload and resume")
@@ -461,6 +517,31 @@ def main():
         page.wait_for_selector("text=Start exam")
         check("?reset clears the saved exam",
               page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None and "reset" not in page.url, page.url)
+
+        print("Screen-reader mode")
+        page.check("input[value=screenreader]")
+        page.evaluate("window.__spoken = []")
+        page.click("text=Start exam")
+
+        def wait_live(fragment, timeout=6.0):
+            end = time.time() + timeout
+            while time.time() < end:
+                if fragment in live_text():
+                    return True
+                time.sleep(0.05)
+            return False
+
+        check("greeting goes to the live region", wait_live("नमस्ते सीमा"), live_text())
+        give_command("परीक्षा शुरू करो")
+        check("replies in a row are all announced", wait_live("3 प्रश्न, 10 मिनट") and wait_live("प्रश्न 1। प्रकाश"), live_text())
+        page.keyboard.press("F2")
+        check("F2 is announced", wait_live("प्रश्न 1, कुल 3।"), live_text())
+        speak_answer("स्क्रीन रीडर से लिखा उत्तर")
+        check("dictation reply is announced", wait_live("प्रश्न 1 में लिख लिया"), live_text())
+        check("screen-reader mode: the app itself says nothing", spoken() == "", spoken())
+        command_text = "तेज़ बोलो"
+        give_command(command_text)
+        check("speed is the screen reader's own setting", wait_live("स्क्रीन रीडर की सेटिंग"), live_text())
         check("no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
 

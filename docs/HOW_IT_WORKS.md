@@ -4,22 +4,22 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 ## From key press to saved answer
 
-1. **Key down.** `src/screens/Exam.tsx` listens for keys on the whole window. Space means dictate, Ctrl means command. It ignores key auto-repeat and swallows Space and Ctrl so the page doesn't scroll and a screen reader doesn't grab them. It then calls `ExamController.startHold()`.
+1. **Key press.** `src/screens/Exam.tsx` listens for keys on the whole window. Space starts dictation, Enter starts a command, F2 asks "where am I", and any other key stops the app talking. Ctrl, other modifiers and shortcuts are left to the system and the screen reader (Ctrl stops NVDA and JAWS speech). It ignores key auto-repeat and swallows Space, Enter and F2 so the page doesn't scroll and a screen reader doesn't grab them. It then calls `ExamController.toggle()`.
 2. **Mic opens.** The controller (`src/lib/exam.ts`) stops any speech that is playing, starts the recorder (`Recorder` in `speech.ts`) and starts the speech engine. The high beep plays only once Chrome reports that audio capture has started, because words spoken before that point can be lost.
-3. **Key up.** If the hold lasted under 0.4 seconds, or another key was pressed during it, it is thrown away. If that other key was the second exam key, she hears "एक बार में एक ही बटन दबाइए" (press one key at a time). Otherwise the controller stops the recorder (keeping the audio clip) and asks the engine for the text. The engine waits at most 2 seconds for its final result. A key release can get lost (an OS shortcut, a screen reader, switching windows), so a hold also ends when the window loses focus, when the same key is pressed again, or after 2 minutes (28 s with Sarvam). Her words are kept each time (`src/lib/holds.ts`).
-4. **Command or dictation.** A Ctrl hold goes to `onCommand`: the text is matched against the command list in `commands.ts`, and the command runs, or the app asks "did you say …?", or it says it didn't understand. A Space hold goes to `onDictation`.
-   If the engine returns no text after a real hold (at least 1.5 s), the clip is still saved as an `[ऑडियो n]` line, and she hears why: no internet, mic blocked, or not recognised.
+3. **Listening ends.** A dictation ends when she presses Space (or Enter) again, when the window loses focus, or after 3 minutes (28 s with Sarvam); her words are kept each time. A command ends by itself 1.2 seconds after Chrome finalises her words (8 s at most). The controller then stops the recorder (keeping the audio clip) and asks the engine for the text. The engine waits at most 2 seconds for its final result. A second tap within 0.8 s with nothing heard is a cancel and stays silent.
+4. **Command or dictation.** A command goes to `onCommand`: the text is matched against the command list in `commands.ts`, and the command runs, or the app asks "did you say …?", or it says it didn't understand. A dictation goes to `onDictation`.
+   If the engine returns no text after a real dictation (at least 1.5 s), the clip is still saved as an `[ऑडियो n]` line, and she hears why: no internet, mic blocked, or not recognised.
 5. **Saving a segment.** Spoken punctuation is turned into marks (`applySpokenPunctuation` in `text.ts`). That is the only change made to her words. The words become one `Segment` attached to the current question. The audio goes to IndexedDB and the exam state to localStorage. The app says "प्रश्न 2 में लिख लिया".
 6. **Checks.** If Chrome's confidence is below 0.6, the line is read back for her to accept or redo. Then any doubtful words found by `flags.ts` are asked about one by one. Every answer she gives gets a spoken reply ("ठीक है", "बदल दिया: …").
 
 ## What each module does
 
 - `exam.ts`, the `ExamController`: the whole exam flow as plain TypeScript with no React in it. It holds the state, the pending question (a yes/no it is waiting for), the undo stack, the flag queue and the timer. React only subscribes to snapshots, which is why the flow is easy to test.
-- `speech.ts`: the `Engine` interface (`start`, `stop`, `abort`) and two engines. `WebSpeechEngine` wraps Chrome's recogniser; `SarvamEngine` posts the recorded clip to our server. `Recorder` keeps every hold's audio and measures room noise.
+- `speech.ts`: the `Engine` interface (`start`, `stop`, `abort`) and two engines. `WebSpeechEngine` wraps Chrome's recogniser; `SarvamEngine` posts the recorded clip to our server. `Recorder` keeps the audio of every dictation and measures room noise.
 - `commands.ts`: the command phrases (Hindi, English, and English written in Devanagari) and fuzzy matching. A score of 0.85 or more runs the command, 0.6 to 0.85 asks first, and anything lower is "not understood".
 - `text.ts`: normalising text for matching, reading numbers ("प्रश्न दो", "question 2", "दूसरा"), spoken punctuation, and turning spelled letters ("सी एच एल") into a word.
 - `flags.ts`: doubtful-word detection.
-- `voice.ts`: the Hindi speech queue and the beeps.
+- `voice.ts`: the Hindi speech queue, the speed setting and the beeps. In screen-reader mode it writes replies to the `#sr-live` region instead of speaking.
 - `storage.ts`: autosave.
 - `server/server.mjs`: serves the app, and forwards audio to Sarvam only when a key is set. It has no dependencies.
 
@@ -29,7 +29,7 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **No LLM on answers.** Same reason. An LLM could quietly fix grammar or add facts. No language model sees answer text at any point.
 
-**Push-to-talk.** Holding a key gives her clear control over when the mic is on, keeps commands apart from dictation without any guessing, and means the app never hears its own voice. An always-listening mode would pick up room noise and the app's own speech. The cost is that she has to hold a key while she speaks.
+**Tap to talk.** A key opens the mic, so she controls when it is on, commands stay apart from dictation without any guessing, and the app never hears its own voice: replies made while the mic is open wait until it closes. An always-listening mode would pick up room noise and the app's own speech. It used to be hold-to-talk with Space and Ctrl. We changed it because Ctrl is the screen readers' "stop speech" key, and holding a key through a long answer is tiring.
 
 **Web Speech as the default.** It is free, needs no key, works in Chrome and Edge, and handles Hindi with English words reasonably. That keeps the "one command, no keys" setup possible. The costs: it needs internet, Google processes the audio, and Google can change it at any time.
 
@@ -53,7 +53,7 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **Will it scale?** It is a static web app with a small server and can run on one school laptop with no cloud. With the Chrome engine there is no per-student cost. Sarvam costs Rs 0.49 per minute of audio.
 
-**Does it work with NVDA?** It has not been tested with NVDA. The exam area uses `role="application"` so that Space and Ctrl should reach the app under a screen reader.
+**Does it work with NVDA?** It has not been tested with NVDA yet. The exam area alone uses `role="application"`, so Space, Enter and F2 should reach the app. In Screen-reader mode replies go to an `aria-live` region for NVDA to read; that needs NVDA's automatic language switching and a Hindi voice, and wired headphones.
 
 **Other languages?** The language is a setting on the engine and the voice, and commands are a table of phrases. Adding a language means a new command table and testing with speakers of that language.
 

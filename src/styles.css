@@ -107,6 +107,10 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 }
 .test-out.idle { color: var(--muted); background: transparent; border-style: dashed; }
 .engine { margin-top: 4px; }
+.voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
+.voice-mode legend { font-weight: 600; margin-bottom: 4px; }
+.voice-mode label { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.voice-mode input { margin-top: 4px; }
 
 .start { border-color: var(--line-strong); }
 .start-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
@@ -162,6 +166,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .exam.is-dictate { box-shadow: inset 0 0 0 10px var(--dictate); }
 .exam.is-command { box-shadow: inset 0 0 0 10px var(--command); }
 .exam :focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+/* The role="application" area: everything but the teacher's footer. */
+.exam-app { flex: 1; display: flex; flex-direction: column; gap: 20px; outline: none; }
+.exam .exam-app:focus-visible { outline: none; }
 .exam kbd { background: #1a1a1a; border-color: #5a5a5a; color: #f2f2f2; }
 
 .exam-top { display: flex; justify-content: space-between; align-items: center; gap: 24px; }
@@ -244,7 +251,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .discard-confirm { display: inline-flex; align-items: center; gap: 16px; color: #d0d0d0; font-size: 14px; }
 
 @media (max-width: 760px) {
-  .exam { padding: 16px 18px; gap: 16px; }
+  .exam, .exam-app { gap: 16px; }
+  .exam { padding: 16px 18px; }
   .timer { font-size: 44px; }
   .qtext { font-size: 32px; }
   .answer { font-size: 36px; }

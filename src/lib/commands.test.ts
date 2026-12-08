@@ -24,6 +24,12 @@ describe("command matching", () => {
     ["मदद", "help"],
     ["उत्तर जमा करो", "submit"],
     ["submit", "submit"],
+    ["लाइन तीन सुनाओ", "readLine", 3],
+    ["line 3 हटाओ", "deleteLine", 3],
+    ["लाइन 2 हटाओ", "deleteLine", 2],
+    ["मैं कहाँ हूँ", "whereAmI"],
+    ["तेज़ बोलो", "faster"],
+    ["धीरे बोलो", "slower"],
   ];
   for (const [heard, id, n] of cases) {
     it(`"${heard}" -> ${id}${n ? ` ${n}` : ""}`, () => {
@@ -48,6 +54,15 @@ describe("command matching", () => {
     }
     // Words that merely start like a negation still match.
     expect(matchCommand("मतलब प्रश्न दो पढ़ो").id).toBe("readQuestion");
+  });
+
+  it("a line number it cannot read never deletes the last line instead", () => {
+    for (const heard of ["लाइन इक्कीस हटाओ", "लाइन सेवन हटाओ"]) {
+      const m = matchCommand(heard);
+      expect(m.decision === "run" && m.id === "delete", heard).toBe(false);
+    }
+    expect(matchCommand("लाइन 3 मत हटाओ").decision).toBe("unknown");
+    expect(matchCommand("आखिरी लाइन सुनाओ").id).toBe("lastLine"); // no number: still the last line
   });
 
   it("rejects unrelated speech", () => {

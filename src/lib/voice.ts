@@ -1,4 +1,5 @@
 // Spoken output (Hindi text-to-speech) and earcons (beeps).
+import type { VoiceMode } from "../types";
 
 let hindiVoice: SpeechSynthesisVoice | null = null;
 let lastSpoken = ""; // replayed by "दोहराओ"
@@ -55,8 +56,62 @@ const live = new Set<SpeechSynthesisUtterance>();
 let finishCurrent: (() => void) | null = null;
 let lastCancel = 0;
 
+// ---- Screen-reader mode ---------------------------------------------------------
+// Replies are written to the #sr-live region (aria-live) for NVDA/JAWS to read in
+// its own voice; the app does not use speechSynthesis at all.
+
+let mode: VoiceMode = "self";
+export function setVoiceMode(m: VoiceMode) {
+  mode = m;
+}
+
+let announceParts: string[] = [];
+let announceTimer: ReturnType<typeof setTimeout> | undefined;
+let announceFlip = false;
+
+/**
+ * Clear the region, then set the text a moment later, so a screen reader always
+ * notices the change. Replies made in the same moment are joined, so none is
+ * overwritten unheard. A zero-width space alternates so a repeat is announced too.
+ */
+function announce(text: string) {
+  announceParts.push(text);
+  if (announceTimer !== undefined) return;
+  const el = document.getElementById("sr-live");
+  if (el) el.textContent = "";
+  announceTimer = setTimeout(() => {
+    announceTimer = undefined;
+    announceFlip = !announceFlip;
+    const region = document.getElementById("sr-live");
+    if (region) region.textContent = announceParts.join(" ") + (announceFlip ? "\u200b" : "");
+    announceParts = [];
+  }, 60);
+}
+
+// ---- Speaking speed ("तेज़ बोलो" / "धीरे बोलो") -------------------------------------
+
+/** Expert listeners follow speech far faster than the default; some voices cap the rate. */
+const RATES = [0.7, 0.9, 1.1, 1.4, 1.8, 2.2];
+let rateStep = 1;
+export const currentRate = () => RATES[rateStep];
+/** One step faster (+1) or slower (-1). False if already at the end. */
+export function changeRate(dir: 1 | -1): boolean {
+  const next = Math.min(RATES.length - 1, Math.max(0, rateStep + dir));
+  const changed = next !== rateStep;
+  rateStep = next;
+  return changed;
+}
+
 /** Stop any speech now and drop everything queued. */
 export function stopSpeaking() {
+  if (mode === "screenreader") {
+    // The app cannot silence the screen reader; it only drops replies not yet written.
+    clearTimeout(announceTimer);
+    announceTimer = undefined;
+    announceParts = [];
+    const el = document.getElementById("sr-live");
+    if (el) el.textContent = "";
+  }
   speakToken++;
   while (queue.length) queue.shift()!.done();
   if (ttsSupported()) speechSynthesis.cancel(); // fires onerror 'interrupted'/'canceled' (ignored)
@@ -142,9 +197,14 @@ async function pump() {
  */
 export function speak(text: string, opts: { rate?: number } = {}): Promise<void> {
   lastSpoken = text;
-  if (!ttsSupported() || !text.trim()) return Promise.resolve();
+  if (!text.trim()) return Promise.resolve();
+  if (mode === "screenreader") {
+    announce(text);
+    return Promise.resolve();
+  }
+  if (!ttsSupported()) return Promise.resolve();
   return new Promise<void>((done) => {
-    queue.push({ text, rate: opts.rate ?? 0.9, done });
+    queue.push({ text, rate: opts.rate ?? currentRate(), done });
     void pump();
   });
 }
@@ -154,6 +214,7 @@ export function repeatLast(): Promise<void> {
 }
 
 export function isSpeaking(): boolean {
+  if (mode === "screenreader") return false; // the screen reader's speech is not ours to track
   return playing || queue.length > 0 || (ttsSupported() && speechSynthesis.speaking);
 }
 

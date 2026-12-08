@@ -10,9 +10,23 @@ import { SAY } from "./phrases";
 import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
 import { saveAudio, saveState } from "./storage";
 import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
-import { beepError, beepListen, isSpeaking, loadVoices, repeatLast, speak, stopSpeaking, tickStop, unlockAudio } from "./voice";
+import {
+  beepError,
+  beepListen,
+  changeRate,
+  currentRate,
+  isSpeaking,
+  loadVoices,
+  repeatLast,
+  setVoiceMode,
+  speak,
+  stopSpeaking,
+  tickStop,
+  unlockAudio,
+} from "./voice";
 
-export type HoldKind = "dictate" | "command";
+/** Space starts and ends a dictation; Enter starts a command, which ends by itself. */
+export type ListenKind = "dictate" | "command";
 
 /** What the app is waiting for her to answer. */
 type Pending =
@@ -25,7 +39,7 @@ type Pending =
 
 export interface Snapshot {
   state: ExamState;
-  listening: HoldKind | null;
+  listening: ListenKind | null;
   interim: string;
   lastSpoken: string;
   remainingSec: number;
@@ -34,11 +48,23 @@ export interface Snapshot {
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
-const BEFORE_START: CommandId[] = ["start", "help", "repeat", "time"];
+const BEFORE_START: CommandId[] = ["start", "help", "repeat", "time", "whereAmI", "faster", "slower"];
 /** Below this the segment is read back for her to confirm. Chrome often reports 0 (unknown). */
 const LOW_CONFIDENCE = 0.6;
 /** Read-back speed for "आखिरी लाइन": slower than replies so she can check every word. */
 const READ_BACK_RATE = 0.7;
+/** A doubtful word is asked about at this speed at most, whatever speed she chose. */
+const FLAG_ASK_MAX_RATE = 0.8;
+/** A dictation ends by itself after this long, so the mic can never stay open. */
+const MAX_DICTATE_MS = 180_000;
+/** Sarvam takes at most 30 s of audio per request. */
+const MAX_DICTATE_MS_SARVAM = 28_000;
+/** A command ends this long after Chrome finalises her words (she paused)… */
+const COMMAND_QUIET_MS = 1200;
+/** …or after this long in any case (nothing said, or an engine without live results). */
+const MAX_COMMAND_MS = 8000;
+/** The key pressed again this soon with nothing heard: she cancelled, so stay silent. */
+const QUICK_TAP_MS = 800;
 /** A key held (or stuck) this long after time-up is released so the exam still submits. */
 const TIME_UP_GRACE_MS = 15_000;
 /** Noise must stay high for this many one-second ticks, so a cough does not trigger it. */
@@ -63,12 +89,16 @@ export class ExamController {
   private listeners = new Set<(s: Snapshot) => void>();
   private disposed = false;
 
-  private listening: HoldKind | null = null;
+  private listening: ListenKind | null = null;
   private listeningSince = 0;
+  private limitTimer: ReturnType<typeof setTimeout> | undefined;
+  private quietTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Replies made while the mic is open; spoken once it closes, never into her answer. */
+  private deferred: { text: string; rate?: number }[] = [];
   /** True while a finished hold is being recognised and handled. */
   private busy = false;
-  /** A key pressed while `busy`; it starts as soon as the previous hold is done. */
-  private queuedHold: HoldKind | null = null;
+  /** A key pressed while `busy`; it starts as soon as the previous listen is done. */
+  private queuedHold: ListenKind | null = null;
   private interim = "";
   private lastSpoken = "";
   private needsResume = false;
@@ -97,9 +127,15 @@ export class ExamController {
       ws.onInterim = (t) => {
         this.interim = t;
         this.emit();
+        // Still speaking after a pause: the command is not over yet.
+        if (this.quietTimer !== undefined) this.armQuietTimer();
+      };
+      ws.onFinal = () => {
+        if (this.listening === "command") this.armQuietTimer();
       };
       this.engine = ws;
     }
+    setVoiceMode(state.config.voiceMode ?? "self");
     // After a reload the page has no user gesture, so Chrome blocks speech until
     // her first key press. That applies to a "ready" exam too: the greeting waits
     // for that key press, because before it she would hear nothing.
@@ -144,6 +180,11 @@ export class ExamController {
 
   /** Queue a spoken reply. Deliberately not awaited, so a key press can always cut it off. */
   private say(text: string, rate?: number) {
+    if (this.listening) {
+      // Never talk while the mic is open: the reply would end up in her answer.
+      this.deferred.push({ text, rate });
+      return;
+    }
     this.lastSpoken = text;
     this.emit();
     void speak(text, { rate });
@@ -187,6 +228,8 @@ export class ExamController {
   dispose() {
     this.disposed = true;
     window.clearInterval(this.timer);
+    this.clearListenTimers();
+    setVoiceMode("self");
     this.engine.abort();
     this.recorder.close(); // release the mic (the browser's "in use" dot goes away)
     stopSpeaking();
@@ -206,12 +249,42 @@ export class ExamController {
     this.say(SAY.resumed(this.state.current, SAY.timeLeft(sec)));
   }
 
-  // ---- holding keys -----------------------------------------------------------
+  // ---- listening: Space and Enter are taps, not holds --------------------------
 
-  async startHold(kind: HoldKind) {
+  /** Space or Enter: start listening, or end the listen in progress. */
+  toggle(kind: ListenKind) {
+    if (this.listening) return this.endListen();
+    if (this.queuedHold) {
+      this.queuedHold = null; // pressed twice before the mic could open: cancelled
+      return;
+    }
+    return this.startListen(kind);
+  }
+
+  /** The limit for one listen; e2e tests shorten it with window.__bolkeMaxListenMs. */
+  private listenLimitMs(kind: ListenKind): number {
+    const override = (globalThis as { __bolkeMaxListenMs?: number }).__bolkeMaxListenMs;
+    if (override) return override;
+    if (kind === "command") return MAX_COMMAND_MS;
+    return this.state.config.engine === "sarvam" ? MAX_DICTATE_MS_SARVAM : MAX_DICTATE_MS;
+  }
+
+  private armQuietTimer() {
+    clearTimeout(this.quietTimer);
+    this.quietTimer = setTimeout(() => void this.endListen(), COMMAND_QUIET_MS);
+  }
+
+  private clearListenTimers() {
+    clearTimeout(this.limitTimer);
+    clearTimeout(this.quietTimer);
+    this.limitTimer = undefined;
+    this.quietTimer = undefined;
+  }
+
+  async startListen(kind: ListenKind) {
     if (this.listening || this.disposed) return;
     if (this.busy) {
-      // Processing the last hold takes up to ~2 s. A press during that time is
+      // Processing the last listen takes up to ~2 s. A press during that time is
       // queued and starts as soon as we are free, so what she says next is kept.
       this.queuedHold = kind;
       return;
@@ -221,29 +294,25 @@ export class ExamController {
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
     this.listening = kind;
     this.listeningSince = Date.now();
+    this.deferred = [];
     this.interim = "";
     this.emit();
+    // A dictation that reaches the limit is ended and she is told; a command just ends.
+    this.limitTimer = setTimeout(() => void this.endListen(kind === "dictate"), this.listenLimitMs(kind));
     this.recorder.start();
     await this.engine.start();
     if (this.listening === kind) beepListen(); // beep only once the mic is live
   }
 
   /**
-   * `tooShort` holds (< 0.4 s, or cancelled by another key) are thrown away silently.
-   * `timedOut`: the screen's safety limit ended a hold whose key is still down (or
-   * whose release was lost); her words are kept and she is told to press again.
+   * Stop listening and handle what was heard. A quick second tap with nothing heard
+   * is a cancel and stays silent. `timedOut`: the dictation limit ended it; her
+   * words are kept and she is told to press Space again.
    */
-  async endHold(kind: HoldKind, tooShort: boolean, timedOut = false) {
-    if (this.queuedHold === kind && this.listening !== kind) {
-      // Released before the mic could open: tell her, rather than lose it silently.
-      this.queuedHold = null;
-      if (!tooShort) {
-        beepError();
-        this.say(SAY.nothingHeard);
-      }
-      return;
-    }
-    if (this.listening !== kind) return;
+  async endListen(timedOut = false) {
+    const kind = this.listening;
+    if (!kind) return;
+    this.clearListenTimers();
     const heldMs = Date.now() - this.listeningSince;
     this.listening = null;
     this.busy = true;
@@ -251,38 +320,42 @@ export class ExamController {
     tickStop();
     try {
       const audio = await this.recorder.stop();
-      if (tooShort) return this.engine.abort();
       const heard = await this.recognise(audio);
       this.interim = "";
+      this.flushDeferred(); // the mic is fully closed now
+      if (!heard.text.trim() && heldMs < QUICK_TAP_MS) return;
       if (kind === "command") await this.onCommand(heard);
       else await this.onDictation(heard, audio, heldMs);
       if (timedOut) {
-        // Said after recognition, so this message can never end up in her answer.
-        this.log("system", `Key held over ${Math.round(heldMs / 1000)} s: hold ended automatically`);
+        this.log("system", `Dictation reached ${Math.round(heldMs / 1000)} s: microphone closed automatically`);
         this.commit();
-        this.say(SAY.holdTooLong);
+        this.say(SAY.listenTooLong);
       }
     } finally {
       this.busy = false;
       this.interim = "";
+      this.flushDeferred();
       this.emit();
       await this.afterHold();
     }
   }
 
-  /**
-   * The other key was pressed during a hold. The screen cancels the hold (its
-   * words are dropped), so tell her why instead of losing them silently.
-   */
-  secondKeyPressed() {
-    beepError();
-    this.say(SAY.oneKeyOnly);
+  /** End whatever listen is active, e.g. when the window loses focus. Her words are kept. */
+  endActiveListen() {
+    this.queuedHold = null;
+    return this.endListen();
   }
 
-  /** End whatever hold is active, e.g. when the window loses focus mid-hold. */
-  endActiveHold(tooShort: boolean) {
-    this.queuedHold = null;
-    if (this.listening) return this.endHold(this.listening, tooShort);
+  private flushDeferred() {
+    for (const d of this.deferred.splice(0)) this.say(d.text, d.rate);
+  }
+
+  /** F2 or "मैं कहाँ हूँ": question, lines written and time left. */
+  whereAmI() {
+    const s = this.state;
+    if (s.status === "ready") return this.say(SAY.notStartedYet);
+    if (s.status === "submitted") return this.say(SAY.alreadySubmitted);
+    this.say(SAY.whereAmI(s.current, s.config.questions.length, this.currentSegments().length, SAY.timeLeft(this.remainingSec())));
   }
 
   private async recognise(audio: Blob | null): Promise<Heard> {
@@ -293,7 +366,7 @@ export class ExamController {
     }
   }
 
-  /** Time-up waits for the hold in progress; a key pressed meanwhile starts now. */
+  /** Time-up waits for the listen in progress; a key pressed meanwhile starts now. */
   private async afterHold() {
     if (this.timeUp && this.state.status === "running") {
       this.queuedHold = null;
@@ -301,7 +374,7 @@ export class ExamController {
     } else if (this.queuedHold) {
       const next = this.queuedHold;
       this.queuedHold = null;
-      void this.startHold(next);
+      void this.startListen(next);
     }
   }
 
@@ -402,6 +475,19 @@ export class ExamController {
         return this.say(HELP_TEXT);
       case "submit":
         return this.askSubmit();
+      case "readLine":
+        return this.readLine(n ?? 0);
+      case "deleteLine":
+        return this.deleteLine(n ?? 0);
+      case "whereAmI":
+        return this.whereAmI();
+      case "faster":
+      case "slower": {
+        if (s.config.voiceMode === "screenreader") return this.say(SAY.rateIsScreenReaders);
+        const faster = id === "faster";
+        const changed = changeRate(faster ? 1 : -1);
+        return this.say(changed ? (faster ? SAY.faster : SAY.slower) : faster ? SAY.fastest : SAY.slowest);
+      }
       case "yes":
       case "no":
         return this.say(SAY.nothingAsked);
@@ -414,7 +500,7 @@ export class ExamController {
     s.status = "running";
     s.startedAt = Date.now();
     s.current = 1;
-    this.log("system", "Exam started");
+    this.log("system", `Exam started (${s.config.voiceMode === "screenreader" ? "screen-reader mode" : "self-voicing"})`);
     this.commit();
     this.say(SAY.started(s.config.questions.length, s.config.minutes));
     this.readQuestion(1);
@@ -440,6 +526,24 @@ export class ExamController {
     const segs = this.currentSegments();
     if (!segs.length) return this.say(SAY.nothingWritten(this.state.current));
     this.say(segs.map((seg, i) => SAY.answerPart(i + 1, seg.audioOnly ? null : wordsToText(seg.words))).join(" "));
+  }
+
+  /** "लाइन 3 सुनाओ": line N of the current question, as numbered on screen. */
+  private readLine(n: number) {
+    const segs = this.currentSegments();
+    const seg = segs[n - 1];
+    if (!seg) return this.say(SAY.noSuchLine(n, segs.length));
+    if (seg.audioOnly) return this.say(SAY.audioOnlyPart);
+    this.say(SAY.linePart(n, wordsToText(seg.words)), READ_BACK_RATE);
+  }
+
+  /** "लाइन 3 हटाओ": soft delete, so "वापस लाओ" brings it back. */
+  private deleteLine(n: number) {
+    const segs = this.currentSegments();
+    const seg = segs[n - 1];
+    if (!seg) return this.say(SAY.noSuchLine(n, segs.length));
+    this.softDelete(seg, `Deleted ${this.lineLabel(seg)}: ${wordsToText(seg.words)}`);
+    this.say(SAY.deleted(preview(seg.words)));
   }
 
   private deleteLast() {
@@ -572,9 +676,10 @@ export class ExamController {
   }
 
   private askFlag(flag: Flag) {
-    if (flag.suggestion) return this.say(SAY.glossaryMeant(flag.suggestion));
+    const rate = Math.min(currentRate(), FLAG_ASK_MAX_RATE);
+    if (flag.suggestion) return this.say(SAY.glossaryMeant(flag.suggestion), rate);
     // "1875" is read digit by digit: a misheard year is easier to catch that way.
-    this.say(SAY.wordUnsure(hasDigit(flag.word) ? digitsToHindiWords(flag.word) : flag.word));
+    this.say(SAY.wordUnsure(hasDigit(flag.word) ? digitsToHindiWords(flag.word) : flag.word), rate);
   }
 
   private fixWord(seg: Segment, flag: Flag, replacement: string, reason: string) {
@@ -733,7 +838,7 @@ export class ExamController {
     // Her last sentence is kept (afterHold submits), but a key held or stuck long
     // after time-up must not block the auto-submit forever.
     if (!this.listening && !this.busy) void this.submit(true);
-    else if (this.listening && Date.now() - this.timeUpAt > TIME_UP_GRACE_MS) void this.endActiveHold(false);
+    else if (this.listening && Date.now() - this.timeUpAt > TIME_UP_GRACE_MS) void this.endActiveListen();
   }
 
   private checkNoise() {
@@ -767,6 +872,11 @@ const COMMAND_LABELS: Record<CommandId, string> = {
   repeat: "Repeat last reply",
   help: "Help",
   submit: "Asked to submit",
+  readLine: "Read line",
+  deleteLine: "Delete line",
+  whereAmI: "Where am I",
+  faster: "Speak faster",
+  slower: "Speak slower",
   yes: "Yes (nothing was asked)",
   no: "No (nothing was asked)",
 };

@@ -1,6 +1,8 @@
 // Shared data shapes for BolKe Likho.
 
 export type EngineKind = "webspeech" | "sarvam";
+/** Self-voicing: the app speaks. Screen-reader: replies go to an aria-live region for NVDA/JAWS. */
+export type VoiceMode = "self" | "screenreader";
 
 export interface Question {
   n: number; // 1-based question number
@@ -20,6 +22,7 @@ export interface ExamConfig {
   questions: Question[];
   glossary: GlossaryTerm[];
   engine: EngineKind;
+  voiceMode?: VoiceMode; // missing in saves from before 9 Dec: "self"
 }
 
 /** A flagged (doubtful) word inside a segment. */

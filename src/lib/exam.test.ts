@@ -1,0 +1,203 @@
+// ExamController with the browser parts (speech engine, recorder, voice, storage)
+// replaced by fakes, so the listening rules can be checked step by step.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExamState } from "../types";
+
+vi.mock("./voice", () => ({
+  speak: vi.fn(() => Promise.resolve()),
+  stopSpeaking: vi.fn(),
+  beepError: vi.fn(),
+  beepListen: vi.fn(),
+  tickStop: vi.fn(),
+  isSpeaking: () => false,
+  loadVoices: vi.fn(() => Promise.resolve(null)),
+  repeatLast: vi.fn(() => Promise.resolve()),
+  unlockAudio: vi.fn(),
+  setVoiceMode: vi.fn(),
+  changeRate: vi.fn(() => true),
+  currentRate: () => 0.9,
+}));
+vi.mock("./storage", () => ({ saveAudio: vi.fn(() => Promise.resolve()), saveState: vi.fn() }));
+vi.mock("./speech", () => {
+  class FakeEngine {
+    static last: FakeEngine;
+    onInterim?: (t: string) => void;
+    onFinal?: () => void;
+    next: { text: string; confidence: number } = { text: "", confidence: 0 };
+    constructor() {
+      FakeEngine.last = this;
+    }
+    start = vi.fn(async () => {});
+    stop = vi.fn(async () => {
+      const h = this.next;
+      this.next = { text: "", confidence: 0 };
+      return h;
+    });
+    abort = vi.fn();
+  }
+  class FakeRecorder {
+    ready = true;
+    init = vi.fn(async () => {});
+    resume = vi.fn();
+    close = vi.fn();
+    start = vi.fn();
+    stop = vi.fn(async () => null);
+    level = () => 0;
+  }
+  return { WebSpeechEngine: FakeEngine, SarvamEngine: FakeEngine, Recorder: FakeRecorder };
+});
+
+import { ExamController } from "./exam";
+import * as speech from "./speech";
+import * as voice from "./voice";
+
+type Fake = { next: { text: string; confidence: number }; onInterim?: (t: string) => void; onFinal?: () => void; start: any; stop: any };
+const engine = () => (speech.WebSpeechEngine as unknown as { last: Fake }).last;
+const spoken = () => vi.mocked(voice.speak).mock.calls.map((c) => c[0]);
+
+function makeState(over: Partial<ExamState["config"]> = {}): ExamState {
+  return {
+    status: "running",
+    config: {
+      studentName: "सीमा",
+      rollNo: "",
+      testTitle: "Test",
+      minutes: 10,
+      questions: [
+        { n: 1, text: "पहला प्रश्न" },
+        { n: 2, text: "दूसरा प्रश्न" },
+      ],
+      glossary: [],
+      engine: "webspeech",
+      ...over,
+    },
+    current: 1,
+    segments: [],
+    log: [],
+    announced: [],
+    startedAt: Date.now(),
+  };
+}
+
+/** Press the key, speak for `ms`, press again. */
+async function listen(c: ExamController, kind: "dictate" | "command", text: string, ms = 1500) {
+  await c.toggle(kind);
+  await vi.advanceTimersByTimeAsync(ms);
+  engine().next = { text, confidence: 0.9 };
+  await c.toggle(kind);
+}
+
+const lines = (c: ExamController) => c.snapshot().state.segments.filter((s) => !s.deleted).map((s) => s.words.join(" "));
+
+describe("listening by tapping keys", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("never speaks while the mic is open; held replies follow once it closes", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("dictate");
+    c.whereAmI();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(voice.speak).not.toHaveBeenCalled();
+    engine().next = { text: "पौधे हरे होते हैं", confidence: 0.9 };
+    await c.toggle("dictate");
+    expect(spoken()).toEqual(["प्रश्न 1, कुल 2। अभी कुछ नहीं लिखा। 10 मिनट बचे हैं।", "प्रश्न 1 में लिख लिया।"]);
+    expect(lines(c)).toEqual(["पौधे हरे होते हैं"]);
+  });
+
+  it("a command ends by itself 1.2 s after her last words", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("command");
+    engine().next = { text: "अगला प्रश्न", confidence: 0.9 };
+    engine().onFinal?.();
+    await vi.advanceTimersByTimeAsync(1000);
+    engine().onInterim?.("अगला प्रश्न और"); // still speaking: wait again
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(engine().stop).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(engine().stop).toHaveBeenCalledTimes(1);
+    expect(spoken()).toContain("प्रश्न 2। दूसरा प्रश्न");
+    expect(c.snapshot().listening).toBe(null);
+  });
+
+  it("a command with nothing said ends after 8 s", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("command");
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(c.snapshot().listening).toBe("command");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.snapshot().listening).toBe(null);
+    expect(spoken()).toEqual(["कुछ सुनाई नहीं दिया, दोबारा बोलिए।"]);
+  });
+
+  it("a dictation ends at 180 s (28 s with Sarvam), keeps her words and tells her", async () => {
+    for (const [engineKind, limit] of [
+      ["webspeech", 180_000],
+      ["sarvam", 28_000],
+    ] as const) {
+      vi.clearAllMocks();
+      const c = new ExamController(makeState({ engine: engineKind }));
+      await c.toggle("dictate");
+      engine().next = { text: "बहुत लंबा उत्तर", confidence: 0.9 };
+      await vi.advanceTimersByTimeAsync(limit - 100);
+      expect(c.snapshot().listening, engineKind).toBe("dictate");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(c.snapshot().listening, engineKind).toBe(null);
+      expect(lines(c)).toEqual(["बहुत लंबा उत्तर"]);
+      expect(spoken().at(-1)).toBe("माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।");
+    }
+  });
+
+  it("a quick double tap with nothing heard is silent", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(300);
+    await c.toggle("dictate");
+    expect(voice.speak).not.toHaveBeenCalled();
+    expect(lines(c)).toEqual([]);
+  });
+
+  it("Enter during a dictation ends the dictation and starts nothing else", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1000);
+    engine().next = { text: "सूरज से ऊर्जा मिलती है", confidence: 0.9 };
+    await c.toggle("command");
+    expect(lines(c)).toEqual(["सूरज से ऊर्जा मिलती है"]);
+    expect(c.snapshot().listening).toBe(null);
+    expect(engine().start).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads and deletes any line by number, and undo brings it back", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पहली बात");
+    await listen(c, "dictate", "दूसरी बात");
+    await listen(c, "dictate", "तीसरी बात");
+    await listen(c, "command", "लाइन 2 सुनाओ");
+    expect(spoken().at(-1)).toBe("लाइन 2। दूसरी बात");
+    await listen(c, "command", "लाइन दो हटाओ");
+    expect(lines(c)).toEqual(["पहली बात", "तीसरी बात"]);
+    await listen(c, "command", "वापस लाओ");
+    expect(lines(c)).toEqual(["पहली बात", "दूसरी बात", "तीसरी बात"]);
+    await listen(c, "command", "लाइन 9 सुनाओ");
+    expect(spoken().at(-1)).toBe("लाइन 9 नहीं है। इस प्रश्न में 3 लाइनें हैं।");
+    expect(c.snapshot().state.log.map((l) => l.detail)).toContain("Deleted Q1 line 2: दूसरी बात");
+  });
+
+  it("speed commands change the app's voice, but not a screen reader's", async () => {
+    const self = new ExamController(makeState());
+    await listen(self, "command", "तेज़ बोलो");
+    expect(voice.changeRate).toHaveBeenCalledWith(1);
+    expect(spoken().at(-1)).toBe("तेज़ कर दिया।");
+
+    vi.clearAllMocks();
+    const sr = new ExamController(makeState({ voiceMode: "screenreader" }));
+    expect(voice.setVoiceMode).toHaveBeenCalledWith("screenreader");
+    await listen(sr, "command", "धीरे बोलो");
+    expect(voice.changeRate).not.toHaveBeenCalled();
+    expect(spoken().at(-1)).toBe("बोलने की गति स्क्रीन रीडर की सेटिंग में बदलिए।");
+  });
+});

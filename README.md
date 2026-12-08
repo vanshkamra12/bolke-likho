@@ -25,16 +25,16 @@ Without Docker: `npm ci && npm run build && npm start`, then open the same addre
 You can do all of this with your eyes closed. Every action gets a spoken reply.
 
 1. The setup screen comes with a 3-question demo paper already filled in. Click **Start exam**.
-2. Hold `Ctrl`, say "परीक्षा शुरू करो" (start the exam) and let go. The app starts the timer and reads question 1.
-3. Hold `Ctrl` and say "प्रश्न दो पढ़ो" (read question 2).
-4. Hold `Space` and dictate an answer, for example "1857 में मंगल पांडे ने विद्रोह शुरू किया पूर्ण विराम", then let go. The app replies "प्रश्न 2 में लिख लिया" (written in question 2).
-5. With `Ctrl` held, try "आखिरी लाइन सुनाओ" (read my last line), "इसे हटाओ" (delete this), "वापस लाओ" (bring it back) and "कितना समय बचा है" (how much time is left).
+2. Press `Enter` and say "परीक्षा शुरू करो" (start the exam). The command ends by itself when you stop speaking. The app starts the timer and reads question 1.
+3. Press `Enter` and say "प्रश्न दो पढ़ो" (read question 2).
+4. Press `Space`, dictate an answer, for example "1857 में मंगल पांडे ने विद्रोह शुरू किया पूर्ण विराम", and press `Space` again. The app replies "प्रश्न 2 में लिख लिया" (written in question 2).
+5. With `Enter`, try "आखिरी लाइन सुनाओ" (read my last line), "लाइन 1 सुनाओ" (read line 1), "इसे हटाओ" (delete this), "वापस लाओ" (bring it back) and "कितना समय बचा है" (how much time is left). `F2` says where you are.
 6. Say "उत्तर जमा करो" (submit). The app tells you which questions are answered and which are blank, and waits for "हाँ जमा करो" (yes, submit).
 7. Click **Open answer script (teacher)** to see the script, play each line's audio, and save it as a PDF.
 
 ## Voice commands
 
-There are 14 commands, plus "हाँ" and "नहीं" to answer the app's questions. Hold `Ctrl` while speaking a command. Hold `Space` to dictate an answer.
+There are 19 commands, plus "हाँ" and "नहीं" to answer the app's questions. Press `Enter` and speak a command; it ends 1.2 s after she stops speaking (8 s at most). Press `Space` to start dictating an answer and `Space` again to stop. `F2` says where she is, and any other key stops the app talking. `Ctrl` is left alone, because screen readers use it to stop their own speech.
 
 | Say | Meaning | What happens |
 |---|---|---|
@@ -45,13 +45,16 @@ There are 14 commands, plus "हाँ" and "नहीं" to answer the app's q
 | आखिरी लाइन सुनाओ | read my last line | Reads her last segment slowly |
 | पूरा उत्तर सुनाओ | read the whole answer | Reads every segment of the current answer, numbered |
 | इसे हटाओ / वापस लाओ | delete this / bring it back | Deletes the last segment and says its first words, or restores it |
+| लाइन [n] सुनाओ / लाइन [n] हटाओ | read / delete line n | Reads line n of this answer slowly, or deletes it ("वापस लाओ" restores it) |
+| मैं कहाँ हूँ | where am I | Question number, lines written, time left (same as `F2`) |
+| तेज़ बोलो / धीरे बोलो | speak faster / slower | Six speeds from 0.7 to 2.2. Doubtful words are always asked slowly |
 | शब्द जाँचो | check words | Goes through the doubtful words in this answer again |
 | कितना समय बचा है | how much time is left | Says the time left |
 | दोहराओ | repeat | Repeats the app's last reply |
 | मदद | help | Lists the keys and commands |
 | उत्तर जमा करो | submit answers | Says which questions are answered or blank, then waits for "हाँ जमा करो" |
 
-English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph. `Esc` stops the app talking.
+English, and English said in Hindi, also work: "next question", "नेक्स्ट क्वेश्चन", "submit". While dictating, "पूर्ण विराम", "कॉमा" and "नया पैरा" become "।", "," and a new paragraph.
 
 ## How it handles real speech
 
@@ -61,7 +64,7 @@ No AI touches the answer text. The only change the app makes is turning spoken p
 
 ### Doubtful words
 
-After each answer the app checks at most 3 words: numbers and English words that are not in the question paper, and near-misses of the teacher's key terms. It asks "क्या आपका मतलब क्लोरोफिल है?" (did you mean chlorophyll?) or reads a number digit by digit: "यह शब्द पक्का नहीं: एक आठ सात पाँच। सही है?" (not sure of this word: one eight seven five, is it right?). She says हाँ to accept it (the app replies "बदल दिया: क्लोरोफिल" (changed) for a key-term spelling, or "ठीक है" (okay) for a word kept as heard), or नहीं and then re-says the word with `Space` held, or spells it ("सी एच एल"). A word she never confirms shows up as `[?]` in the teacher's script.
+After each answer the app checks at most 3 words: numbers and English words that are not in the question paper, and near-misses of the teacher's key terms. It asks "क्या आपका मतलब क्लोरोफिल है?" (did you mean chlorophyll?) or reads a number digit by digit: "यह शब्द पक्का नहीं: एक आठ सात पाँच। सही है?" (not sure of this word: one eight seven five, is it right?). She says हाँ to accept it (the app replies "बदल दिया: क्लोरोफिल" (changed) for a key-term spelling, or "ठीक है" (okay) for a word kept as heard), or नहीं and then re-says the word after pressing `Space`, or spells it ("सी एच एल"). A word she never confirms shows up as `[?]` in the teacher's script.
 
 ### Low-confidence lines
 
@@ -71,17 +74,17 @@ When Chrome reports low confidence, the app reads the whole line back and asks w
 
 Command matching treats common sound swaps as the same: ण/न, श/ष/स, व/ब, with or without nukta or chandrabindu. It accepts सवाल as well as प्रश्न, and regional forms like परसन. If a command is only half clear, the app asks "क्या आपने कहा: …? हाँ या नहीं।" (did you say …? yes or no). This normalising is used only to recognise commands, never on her answers.
 
-### Wrong key, slips and stuck keys
+### Wrong key, slips and forgotten keys
 
-If what she dictates is nothing but a command, such as "अगला प्रश्न" with `Space` held, the app asks "क्या यह आदेश था?" (was that a command?). Holds shorter than 0.4 seconds and key auto-repeat are ignored. Pressing both keys together cancels the hold, and the app says "एक बार में एक ही बटन दबाइए।" (press one key at a time). If the window loses focus mid-hold (Alt+Tab, a popup), the hold ends and what she said is kept, so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
+If what she dictates is nothing but a command, such as "अगला प्रश्न" after `Space`, the app asks "क्या यह आदेश था?" (was that a command?). Pressing `Space` or `Enter` twice quickly with nothing said cancels silently, and key auto-repeat is ignored. `Enter` during a dictation ends the dictation. If the window loses focus while she dictates (Alt+Tab, a popup), listening ends and what she said is kept. A dictation ends by itself after 3 minutes (28 s with Sarvam), keeping her words, and she hears "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।", so the microphone can't stay open. A key pressed while the previous answer is still being saved starts as soon as the app is free.
 
 ### Thinking pauses
 
-She can keep `Space` held while she thinks. Chrome's recogniser stops after a silence or about a minute; the app restarts it while the key is down and keeps every word.
+She can pause to think while dictating. Chrome's recogniser stops after a silence or about a minute; the app restarts it until she presses `Space` again and keeps every word.
 
 ### Interrupting
 
-Any key press cuts off what the app is saying. The app never listens while it is talking.
+Any key press cuts off what the app is saying. The app never talks while the microphone is open: a reply that comes up meanwhile (a time warning, `F2`) waits until listening ends.
 
 ### When things fail
 
@@ -89,7 +92,7 @@ If the network drops, the recording is saved as `[ऑडियो n]` for the te
 
 ### Low vision and screen readers
 
-The exam screen shows the question, her answer and the app's last reply in large yellow-on-black text, scrolling so the newest line and the reply stay in view, with a legend of keys and commands at the bottom for the teacher or an invigilator. The exam area uses `role="application"` so that Space and Ctrl reach the app under a screen reader. We have not yet tested it with NVDA.
+The exam screen shows the question, her answer and the app's last reply in large yellow-on-black text, scrolling so the newest line and the reply stay in view, with a legend of keys and commands at the bottom for the teacher or an invigilator. The exam area (not the teacher's buttons) uses `role="application"` so that Space, Enter and F2 reach the app under a screen reader. In Setup the teacher picks **Self-voicing** (the app speaks) or **Screen-reader mode**: replies go to an `aria-live` region and her screen reader reads them in its own voice, at its own speed. Screen-reader mode needs wired headphones, so the screen reader's voice doesn't end up in her answer. We have not yet tested it with NVDA.
 
 ## Architecture
 
@@ -114,7 +117,7 @@ Node server (server/server.mjs, no dependencies)
 
 ## Optional: Sarvam speech engine
 
-Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `codemix` mode, with the teacher's key terms sent as `keyterms`). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so keep each `Space` hold short with this engine. We have not yet tried it with a live key.
+Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `codemix` mode, with the teacher's key terms sent as `keyterms`). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so with this engine each dictation ends by itself after 28 seconds (her words are kept). We have not yet tried it with a live key.
 
 ## Tests
 
@@ -126,7 +129,7 @@ python3 e2e/demo_shots.py   # clean demo screenshots, same fakes as the e2e run
 
 There are 57 unit tests and 99 end-to-end checks.
 
-The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss mid-hold, submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
+The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss while dictating, the time limits, Screen-reader mode (replies in the `aria-live` region), submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
 
 ## Limitations
 

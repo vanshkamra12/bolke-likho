@@ -17,6 +17,11 @@ export type CommandId =
   | "repeat"
   | "help"
   | "submit"
+  | "readLine" // needs a number
+  | "deleteLine" // needs a number
+  | "whereAmI"
+  | "faster"
+  | "slower"
   | "yes"
   | "no";
 
@@ -38,6 +43,11 @@ export const COMMANDS: Record<CommandId, string[]> = {
   repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट"],
   help: ["मदद", "help", "हेल्प"],
   submit: ["उत्तर जमा करो", "जमा करो", "submit", "सबमिट", "सबमिट करो"],
+  readLine: ["लाइन # सुनाओ", "लाइन # पढ़ो", "पंक्ति # सुनाओ", "पंक्ति # पढ़ो", "line # सुनाओ", "read line #"],
+  deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #"],
+  whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
+  faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
+  slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
   yes: ["हाँ", "हाँ जी", "जी हाँ", "हाँ जमा करो", "yes", "यस", "सही", "सही है", "ठीक है"],
   no: ["नहीं", "ना", "नहीं जी", "no", "नो", "गलत"],
 };
@@ -71,6 +81,11 @@ for (const [id, variants] of Object.entries(COMMANDS) as [CommandId, string[]][]
  * run "हटाओ", nor even be offered as "did you say हटाओ?".
  */
 const NEGATIONS = new Set(["मत", "नहीं", "ना", "न", "mat", "not", "dont", "don", "never"].map(normalizeForMatch));
+/**
+ * "लाइन थ्री हटाओ" with the number not understood must not match plain "हटाओ" as a
+ * filler phrase, which would delete the last line instead of line 3.
+ */
+const LINE_WORDS = new Set(["लाइन", "पंक्ति", "line"].map(normalizeForMatch));
 
 /** Similarity of heard text to one normalised variant, 0..1. */
 function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean): number {
@@ -81,7 +96,8 @@ function score(heardNorm: string, heardWithHash: string, variant: string, hasNum
   if (tTokens.some((t) => NEGATIONS.has(t) && !vTokens.includes(t))) return 0;
   let s = similarity(target, variant);
   // Allow a short filler around the command ("अब प्रश्न दो पढ़ो", "please submit").
-  if (vTokens.every((t) => tTokens.includes(t)) && tTokens.length <= vTokens.length + 2) {
+  const namesALine = tTokens.some((t) => LINE_WORDS.has(t) && !vTokens.includes(t));
+  if (!namesALine && vTokens.every((t) => tTokens.includes(t)) && tTokens.length <= vTokens.length + 2) {
     s = Math.max(s, 0.9);
   }
   return s;
@@ -96,12 +112,12 @@ export function matchCommand(heard: string, only?: CommandId[]): CommandMatch {
   if (!heardNorm) return { id: null, score: 0, decision: "unknown", heard };
   const { n, rest } = extractNumber(heard);
 
-  let best: { id: CommandId; s: number; variant: string } | null = null;
+  let best: { id: CommandId; s: number; variant: string; hasNum: boolean } | null = null;
   for (const c of NORMALISED) {
     if (only && !only.includes(c.id)) continue;
     if (c.hasNum && n === null) continue;
     const s = score(heardNorm, rest, c.variant, c.hasNum);
-    if (!best || s > best.s) best = { id: c.id, s, variant: c.variant };
+    if (!best || s > best.s) best = { id: c.id, s, variant: c.variant, hasNum: c.hasNum };
   }
   if (!best) return { id: null, score: 0, decision: "unknown", heard };
 
@@ -109,7 +125,7 @@ export function matchCommand(heard: string, only?: CommandId[]): CommandMatch {
   const canonical = COMMANDS[best.id][0].replace("#", String(n ?? ""));
   return {
     id: decision === "unknown" ? null : best.id,
-    n: best.id === "readQuestion" ? (n ?? undefined) : undefined,
+    n: best.hasNum ? (n ?? undefined) : undefined,
     score: Number(best.s.toFixed(3)),
     decision,
     heard,
@@ -132,6 +148,8 @@ export function looksLikeCommand(text: string): CommandMatch | null {
 }
 
 export const HELP_TEXT =
-  "उत्तर बोलने के लिए स्पेस दबाए रखें। आदेश के लिए कंट्रोल दबाए रखें। " +
+  "उत्तर लिखवाने के लिए स्पेस दबाइए, बोलिए, फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। " +
+  "एफ़ टू दबाने पर: आप कहाँ हैं। कोई और बटन दबाने पर आवाज़ रुक जाती है। " +
   "आदेश हैं: प्रश्न दो पढ़ो। प्रश्न दोबारा पढ़ो। अगला प्रश्न। पिछला प्रश्न। आखिरी लाइन सुनाओ। पूरा उत्तर सुनाओ। " +
-  "इसे हटाओ। वापस लाओ। शब्द जाँचो। कितना समय बचा है। दोहराओ। उत्तर जमा करो।";
+  "लाइन दो सुनाओ। लाइन दो हटाओ। इसे हटाओ। वापस लाओ। शब्द जाँचो। मैं कहाँ हूँ। कितना समय बचा है। " +
+  "तेज़ बोलो। धीरे बोलो। दोहराओ। उत्तर जमा करो।";

@@ -71,6 +71,7 @@ export class WebSpeechEngine implements Engine {
   private sessionFinal = "";
   private sessionInterim = "";
   private sessionConf: number[] = [];
+  private sessionFinalCount = 0;
   private restarts = 0;
   private error: Heard["error"];
   private ended: (() => void) | null = null;
@@ -106,10 +107,13 @@ export class WebSpeechEngine implements Engine {
           interim.push(t);
         }
       }
+      const newFinal = finals.length > this.sessionFinalCount;
+      this.sessionFinalCount = finals.length;
       this.sessionFinal = finals.join(" ");
       this.sessionInterim = interim.join(" ");
       this.sessionConf = conf;
       this.onInterim?.(this.currentText());
+      if (newFinal) this.onFinal?.();
     };
     rec.onerror = (e: any) => {
       if (this.rec !== rec) return;
@@ -151,6 +155,8 @@ export class WebSpeechEngine implements Engine {
 
   /** Optional live-transcript callback for the screen. */
   onInterim?: (text: string) => void;
+  /** Called when Chrome finalises a new phrase (she paused); a command ends soon after. */
+  onFinal?: () => void;
 
   private commitSession() {
     const t = [this.sessionFinal, this.sessionInterim].filter(Boolean).join(" ").trim();
@@ -159,6 +165,7 @@ export class WebSpeechEngine implements Engine {
     this.sessionFinal = "";
     this.sessionInterim = "";
     this.sessionConf = [];
+    this.sessionFinalCount = 0;
   }
 
   private currentText() {
@@ -186,6 +193,7 @@ export class WebSpeechEngine implements Engine {
     this.sessionFinal = "";
     this.sessionInterim = "";
     this.sessionConf = [];
+    this.sessionFinalCount = 0;
     this.restarts = 0;
     this.error = undefined;
     this.holding = true;

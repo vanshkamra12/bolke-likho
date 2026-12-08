@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HELP_TEXT } from "./commands";
 import { SAY } from "./phrases";
 
 describe("spoken phrases", () => {
@@ -21,6 +22,20 @@ describe("spoken phrases", () => {
     for (const e of ["not-allowed", "no-speech", "other", undefined] as const) {
       expect(SAY.hearingProblem(e, true) + SAY.hearingProblem(e, false)).not.toMatch(/इंटरनेट/);
     }
+  });
+
+  it("says where she is, and which lines exist", () => {
+    expect(SAY.whereAmI(2, 5, 3, SAY.timeLeft(720))).toBe("प्रश्न 2, कुल 5। 3 लाइनें। 12 मिनट बचे हैं।");
+    expect(SAY.whereAmI(1, 3, 0, SAY.timeLeft(45))).toBe("प्रश्न 1, कुल 3। अभी कुछ नहीं लिखा। 45 सेकंड बचे हैं।");
+    expect(SAY.noSuchLine(9, 1)).toBe("लाइन 9 नहीं है। इस प्रश्न में 1 लाइन है।");
+    expect(SAY.noSuchLine(9, 3)).toBe("लाइन 9 नहीं है। इस प्रश्न में 3 लाइनें हैं।");
+    expect(SAY.noSuchLine(1, 0)).toBe("लाइन 1 नहीं है। इस प्रश्न में अभी कुछ नहीं लिखा।");
+  });
+
+  it("never mentions the old keys", () => {
+    const all = Object.values(SAY).map((v) => (typeof v === "function" ? "" : v)).join(" ") + SAY.greet("सीमा") + HELP_TEXT;
+    expect(all).not.toMatch(/कंट्रोल|दबाए रखें|Ctrl|Esc/);
+    expect(SAY.greet("सीमा")).toMatch(/स्पेस.*एंटर/);
   });
 
   it("uses है for one question and हैं for more", () => {

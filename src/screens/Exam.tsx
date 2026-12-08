@@ -2,25 +2,25 @@
 // the large high-contrast display is a mirror for low-vision students.
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
-import { ExamController, type HoldKind, type Snapshot } from "../lib/exam";
-import { createHolds } from "../lib/holds";
+import { ExamController, type ListenKind, type Snapshot } from "../lib/exam";
 import { stopSpeaking } from "../lib/voice";
 
-/** A hold ends by itself after this long, so a lost key release can never leave the mic open. */
-const MAX_HOLD_MS = 120_000;
-/** Sarvam takes at most 30 s of audio per request. */
-const MAX_HOLD_MS_SARVAM = 28_000;
-
 /**
- * Which exam key this is. Space by `code` or `key` (some layouts report only one).
- * Cmd+Space (Spotlight) and Alt+Space (window menu) are system shortcuts, not dictation.
+ * The exam keys. Space (by `code` or `key`: some layouts report only one) starts
+ * and stops dictation; Enter (main or keypad) is one command. Ctrl is left to the
+ * screen reader (it stops NVDA/JAWS speech), so the app never takes it.
  */
-function kindOf(e: KeyboardEvent, isUp = false): HoldKind | null {
-  if (e.key === "Control") return "command";
-  if (e.code !== "Space" && e.key !== " ") return null;
-  if (!isUp && (e.metaKey || e.altKey)) return null;
-  return "dictate";
+function kindOf(e: KeyboardEvent): ListenKind | null {
+  if (e.code === "Space" || e.key === " ") return "dictate";
+  if (e.key === "Enter") return "command";
+  return null;
 }
+const hasModifier = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey;
+/** Modifier keys pressed on their own (Ctrl stops the screen reader): the app ignores them. */
+const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
+
+/** Always on the page, so screen readers watch it before anything is written to it. */
+const SrLive = () => <div id="sr-live" className="sr-only" aria-live="polite" aria-atomic="true" lang="hi" />;
 
 /** On-screen legend for the teacher / an observer. The student hears the same list via "मदद". */
 const LEGEND: [string, string][] = [
@@ -32,7 +32,9 @@ const LEGEND: [string, string][] = [
   ["पूरा उत्तर सुनाओ", "read whole answer"],
   ["इसे हटाओ · वापस लाओ", "delete · undo"],
   ["शब्द जाँचो", "check doubtful words"],
-  ["कितना समय बचा है", "time left"],
+  ["लाइन 2 सुनाओ · लाइन 2 हटाओ", "read · delete line 2"],
+  ["मैं कहाँ हूँ · कितना समय बचा है", "where am I · time left"],
+  ["तेज़ बोलो · धीरे बोलो", "speak faster · slower"],
   ["दोहराओ · मदद", "repeat · help"],
   ["उत्तर जमा करो → हाँ जमा करो", "submit → confirm"],
 ];
@@ -85,68 +87,63 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     target.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [scrollKey]);
 
-  // The exam area must really have focus, so a screen reader passes Space and Ctrl
+  // The exam area must really have focus, so a screen reader passes Space and Enter
   // to us. It can only take focus once it has rendered (snap is null at first).
   const hasSnap = snap !== null;
   useEffect(() => {
     if (hasSnap) rootRef.current?.focus({ preventScroll: true });
   }, [hasSnap]);
 
-  // Keyboard: hold Space = dictate, hold Ctrl = command.
+  // Keyboard: tap Space = start/stop dictation, tap Enter = one command, F2 = where
+  // am I, any other key = silence the app.
   useEffect(() => {
-    const holds = createHolds(
-      () => ctrlRef.current,
-      () =>
-        (window as unknown as { __bolkeMaxHoldMs?: number }).__bolkeMaxHoldMs ||
-        (initial.config.engine === "sarvam" ? MAX_HOLD_MS_SARVAM : MAX_HOLD_MS),
-    );
-
     const down = (e: KeyboardEvent) => {
+      const c = ctrlRef.current;
+      if (!c) return;
       // An input method is composing (Hindi IMEs use Space to pick a word): not ours.
       if (e.isComposing || e.keyCode === 229) return;
+      // Shortcuts (Cmd+Space, Alt+Tab, Ctrl+R) and lone modifiers belong to the system
+      // and the screen reader.
+      if (hasModifier(e) || MODIFIER_KEYS.has(e.key)) return;
       const kind = kindOf(e);
-      if (kind) e.preventDefault(); // keep Space/Ctrl from screen readers and scrolling
+      if (kind || e.key === "F2") e.preventDefault(); // keep them from scrolling, buttons and browse mode
       if (e.repeat) return;
-      if (holds.resumeIfNeeded()) return; // any key continues after a reload
-      if (e.key === "Escape") {
-        stopSpeaking();
+      if (c.snapshot().needsResume) {
+        void c.resume(); // any key continues after a reload
         return;
       }
-      if (kind) holds.press(kind, e.code);
-      else holds.otherKey(); // e.g. Ctrl+R: a shortcut, not a command
+      if (kind) {
+        void c.toggle(kind);
+      } else if (e.key === "F2") {
+        if (!c.snapshot().listening) c.whereAmI();
+      } else if (!c.snapshot().listening) {
+        stopSpeaking();
+      }
     };
 
-    const up = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229) return;
-      const kind = kindOf(e, true);
-      if (kind) e.preventDefault();
-      holds.release(kind);
-    };
-
-    // If the window loses focus while a key is held (Alt+Tab, Ctrl+Tab, a system
-    // dialog, a screen-reader popup), the keyup never reaches us and the mic would
-    // stay open. End the hold as if the key had been released.
-    const release = () => holds.releaseAll();
+    // If the window loses focus while listening (Alt+Tab, a system dialog, a
+    // screen-reader popup), stop listening and keep what she said.
+    const release = () => void ctrlRef.current?.endActiveListen();
     const onVisibility = () => {
       if (document.hidden) release();
     };
 
     window.addEventListener("keydown", down, true);
-    window.addEventListener("keyup", up, true);
     window.addEventListener("blur", release);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("keydown", down, true);
-      window.removeEventListener("keyup", up, true);
       window.removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", onVisibility);
-      holds.dispose();
     };
-    // The engine choice is fixed for the mounted exam.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!snap) return null;
+  if (!snap)
+    return (
+      <div className="exam">
+        <SrLive />
+      </div>
+    );
   const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
@@ -157,129 +154,136 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
     !listening && state.status === "running" && waitingFor
       ? waitingFor === "flagRetry"
         ? "Space दबाकर शब्द दोबारा बोलिए"
-        : "जवाब दीजिए: Ctrl दबाकर “हाँ” या “नहीं”"
+        : "जवाब दीजिए: Enter दबाकर “हाँ” या “नहीं”"
       : null;
 
   return (
-    <div
-      className={`exam ${listening ? `is-${listening}` : ""}`}
-      ref={rootRef}
-      tabIndex={0}
-      role="application"
-      aria-label="BolKe Likho exam. Hold Space to dictate, hold Control for commands."
-    >
-      <header className="exam-top">
-        <div className="exam-id">
-          <span lang="hi">{state.config.studentName}</span>
-          <span className="exam-title">{state.config.testTitle}</span>
-        </div>
-        <div className="timer-box" aria-hidden>
-          <span className="timer-label" lang="hi">
-            समय बचा
-          </span>
-          <span className={`timer ${remainingSec < 60 && state.status === "running" ? "low" : ""}`}>
-            {state.status === "running" || state.status === "submitted" ? `${mm}:${ss}` : `${state.config.minutes}:00`}
-          </span>
-        </div>
-      </header>
-
-      {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
-
-      {state.status === "ready" && !needsResume && (
-        <div className="banner ready">
-          <span className="banner-hi" lang="hi">
-            Ctrl दबाकर बोलिए: “परीक्षा शुरू करो”
-          </span>
-          <span className="banner-en">Hold Ctrl and say “परीक्षा शुरू करो” to begin</span>
-        </div>
-      )}
-
-      <div className="status-row" aria-hidden>
-        <div className={`mic ${listening ?? ""}`}>
-          {listening ? (
-            <>
-              <span className="mic-dot" />
-              <span className="mic-text" lang="hi">
-                {listening === "dictate" ? "उत्तर सुन रहा है" : "आदेश सुन रहा है"}
-              </span>
-              <span className="mic-en">{listening === "dictate" ? "Dictating" : "Command"}</span>
-            </>
-          ) : (
-            <span className="mic-idle">
-              <kbd>Space</kbd> <span lang="hi">उत्तर</span>
-              <span className="mic-sep" />
-              <kbd>Ctrl</kbd> <span lang="hi">आदेश</span>
+    <div className={`exam ${listening ? `is-${listening}` : ""}`}>
+      {/* role="application" only around the exam itself, so a screen reader passes
+          its keys through; the teacher's footer below stays ordinary content. */}
+      <div
+        className="exam-app"
+        ref={rootRef}
+        tabIndex={0}
+        role="application"
+        aria-label="BolKe Likho exam. Space starts and stops your answer. Enter, then speak a command. F2: where you are."
+      >
+        <SrLive />
+        <header className="exam-top">
+          <div className="exam-id">
+            <span lang="hi">{state.config.studentName}</span>
+            <span className="exam-title">{state.config.testTitle}</span>
+          </div>
+          <div className="timer-box" aria-hidden>
+            <span className="timer-label" lang="hi">
+              समय बचा
             </span>
-          )}
-        </div>
-        {awaiting && (
-          <div className="awaiting" lang="hi">
-            {awaiting}
+            <span className={`timer ${remainingSec < 60 && state.status === "running" ? "low" : ""}`}>
+              {state.status === "running" || state.status === "submitted" ? `${mm}:${ss}` : `${state.config.minutes}:00`}
+            </span>
+          </div>
+        </header>
+
+        {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
+
+        {state.status === "ready" && !needsResume && (
+          <div className="banner ready">
+            <span className="banner-hi" lang="hi">
+              Enter दबाकर बोलिए: “परीक्षा शुरू करो”
+            </span>
+            <span className="banner-en">Press Enter and say “परीक्षा शुरू करो” to begin</span>
           </div>
         )}
-      </div>
 
-      {q && state.status !== "ready" && (
-        <section className="question" lang="hi">
-          <div className="qnum">
-            <span>
-              प्रश्न {q.n} / {state.config.questions.length}
-            </span>
-            <span className="qdots" aria-hidden>
-              {state.config.questions.map((x) => (
-                <span key={x.n} className={`qdot ${x.n === q.n ? "current" : ""} ${answered.has(x.n) ? "answered" : ""}`}>
-                  {x.n}
+        <div className="status-row" aria-hidden>
+          <div className={`mic ${listening ?? ""}`}>
+            {listening ? (
+              <>
+                <span className="mic-dot" />
+                <span className="mic-text" lang="hi">
+                  {listening === "dictate" ? "उत्तर सुन रहा है" : "आदेश सुन रहा है"}
                 </span>
-              ))}
-            </span>
+                <span className="mic-en">{listening === "dictate" ? "Dictating · Space to stop" : "Command"}</span>
+              </>
+            ) : (
+              <span className="mic-idle">
+                <kbd>Space</kbd> <span lang="hi">उत्तर</span>
+                <span className="mic-sep" />
+                <kbd>Enter</kbd> <span lang="hi">आदेश</span>
+                <span className="mic-sep" />
+                <kbd>F2</kbd> <span lang="hi">कहाँ हूँ</span>
+              </span>
+            )}
           </div>
-          <div className="qtext">{q.text}</div>
-        </section>
-      )}
-
-      {state.status !== "ready" && (
-        <section className="answer" lang="hi" aria-label="Answer so far">
-          {segs.length ? segs.map((s, i) => <SegmentView key={s.id} seg={s} index={i} />) : <p className="empty">अभी कुछ नहीं लिखा</p>}
-        </section>
-      )}
-
-      {listening === "dictate" && interim && (
-        <div className="interim" lang="hi">
-          {interim}
+          {awaiting && (
+            <div className="awaiting" lang="hi">
+              {awaiting}
+            </div>
+          )}
         </div>
-      )}
 
-      <div className="spoken" lang="hi" ref={spokenRef}>
-        <svg className="spoken-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-          <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
-          <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-        <span>{lastSpoken || "…"}</span>
+        {q && state.status !== "ready" && (
+          <section className="question" lang="hi">
+            <div className="qnum">
+              <span>
+                प्रश्न {q.n} / {state.config.questions.length}
+              </span>
+              <span className="qdots" aria-hidden>
+                {state.config.questions.map((x) => (
+                  <span key={x.n} className={`qdot ${x.n === q.n ? "current" : ""} ${answered.has(x.n) ? "answered" : ""}`}>
+                    {x.n}
+                  </span>
+                ))}
+              </span>
+            </div>
+            <div className="qtext">{q.text}</div>
+          </section>
+        )}
+
+        {state.status !== "ready" && (
+          <section className="answer" lang="hi" aria-label="Answer so far">
+            {segs.length ? segs.map((s, i) => <SegmentView key={s.id} seg={s} index={i} />) : <p className="empty">अभी कुछ नहीं लिखा</p>}
+          </section>
+        )}
+
+        {listening === "dictate" && interim && (
+          <div className="interim" lang="hi">
+            {interim}
+          </div>
+        )}
+
+        <div className="spoken" lang="hi" ref={spokenRef}>
+          <svg className="spoken-icon" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+            <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          <span>{lastSpoken || "…"}</span>
+        </div>
+
+        {state.status === "submitted" && (
+          <div className="done" ref={doneRef}>
+            <p lang="hi">
+              जमा हो गया <span lang="en">· Submitted</span>
+            </p>
+            <button type="button" className="primary" onClick={() => onOpenScript(state)}>
+              Open answer script (teacher) →
+            </button>
+          </div>
+        )}
+
+        <aside className="legend" aria-hidden>
+          <div className="legend-keys">
+            <kbd>Space</kbd> = start / stop answer · <kbd>Enter</kbd> = command · <kbd>F2</kbd> = where am I · any other key = silence
+          </div>
+          <ul lang="hi">
+            {LEGEND.map(([hi, en]) => (
+              <li key={hi}>
+                <span>{hi}</span> <em lang="en">{en}</em>
+              </li>
+            ))}
+          </ul>
+        </aside>
       </div>
-
-      {state.status === "submitted" && (
-        <div className="done" ref={doneRef}>
-          <p lang="hi">
-            जमा हो गया <span lang="en">· Submitted</span>
-          </p>
-          <button type="button" className="primary" onClick={() => onOpenScript(state)}>
-            Open answer script (teacher) →
-          </button>
-        </div>
-      )}
-
-      <aside className="legend" aria-hidden>
-        <div className="legend-keys">
-          <kbd>Space</kbd> hold = dictate answer · <kbd>Ctrl</kbd> hold = command · <kbd>Esc</kbd> = silence
-        </div>
-        <ul lang="hi">
-          {LEGEND.map(([hi, en]) => (
-            <li key={hi}>
-              <span>{hi}</span> <em lang="en">{en}</em>
-            </li>
-          ))}
-        </ul>
-      </aside>
 
       <footer className="exam-foot">
         {confirmDiscard ? (

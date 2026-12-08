@@ -8,9 +8,15 @@ function answeredCount(n: number): string {
   return n === 1 ? "1 प्रश्न का उत्तर" : `${n} प्रश्नों के उत्तर`;
 }
 
+/** "अभी कुछ नहीं लिखा" / "1 लाइन" / "3 लाइनें". */
+function lineCount(n: number): string {
+  if (n === 0) return "अभी कुछ नहीं लिखा";
+  return n === 1 ? "1 लाइन" : `${n} लाइनें`;
+}
+
 export const SAY = {
   greet: (name: string) =>
-    `नमस्ते ${name}। उत्तर के लिए स्पेस, आदेश के लिए कंट्रोल दबाए रखें। बोलिए: परीक्षा शुरू करो।`,
+    `नमस्ते ${name}। उत्तर लिखवाने के लिए स्पेस दबाइए, बोलिए, फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। अब एंटर दबाकर बोलिए: परीक्षा शुरू करो।`,
   resumed: (q: number, timeLeft: string) => `परीक्षा जारी: प्रश्न ${q}। ${timeLeft}`,
   micBlocked: "माइक बंद है, शिक्षक को बुलाइए।",
   noisy: "शोर ज़्यादा है, माइक पास रखें।",
@@ -32,13 +38,16 @@ export const SAY = {
     if (kept) return SAY.audioKeptNotWritten;
     return error === "other" ? SAY.recognitionFailed : SAY.nothingHeard;
   },
-  holdTooLong: "माइक बंद हो गया। बटन छोड़कर फिर दबाइए।",
+  listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
-  oneKeyOnly: "एक बार में एक ही बटन दबाइए।",
 
   // Exam state
   startFirst: "पहले बोलिए: परीक्षा शुरू करो।",
-  dictateBeforeStart: "पहले कंट्रोल दबाकर बोलिए: परीक्षा शुरू करो।",
+  dictateBeforeStart: "पहले एंटर दबाकर बोलिए: परीक्षा शुरू करो।",
+  notStartedYet: "परीक्षा अभी शुरू नहीं हुई। एंटर दबाकर बोलिए: परीक्षा शुरू करो।",
+  /** F2 or "मैं कहाँ हूँ": "प्रश्न 2, कुल 5। 3 लाइनें। 12 मिनट बचे हैं।" */
+  whereAmI: (q: number, total: number, lines: number, timeLeft: string) =>
+    `प्रश्न ${q}, कुल ${total}। ${lineCount(lines)}। ${timeLeft}`,
   alreadyRunning: "परीक्षा पहले से चल रही है।",
   alreadySubmitted: "परीक्षा जमा हो चुकी है।",
   started: (questions: number, minutes: number) => `${questions} प्रश्न, ${minutes} मिनट। शुरू।`,
@@ -63,9 +72,18 @@ export const SAY = {
   audioOnlyPart: "यह हिस्सा केवल आवाज़ में सुरक्षित है।",
   answerPart: (i: number, text: string | null) => `हिस्सा ${i}। ${text ?? "केवल आवाज़।"}`,
   deleted: (preview: string) => `हटा दिया: ${preview}।`,
+  linePart: (n: number, text: string) => `लाइन ${n}। ${text}`,
+  noSuchLine: (n: number, lines: number) => `लाइन ${n} नहीं है। इस प्रश्न में ${lines ? lineCount(lines) + " " + (lines === 1 ? "है" : "हैं") : "अभी कुछ नहीं लिखा"}।`,
   nothingToDelete: "हटाने को कुछ नहीं है।",
   restored: "वापस आ गया।",
   nothingToRestore: "वापस लाने को कुछ नहीं है।",
+
+  // Speaking speed
+  faster: "तेज़ कर दिया।",
+  slower: "धीरे कर दिया।",
+  fastest: "यह सबसे तेज़ है।",
+  slowest: "यह सबसे धीमा है।",
+  rateIsScreenReaders: "बोलने की गति स्क्रीन रीडर की सेटिंग में बदलिए।",
 
   // Yes/no questions
   didYouSay: (phrase: string) => `क्या आपने कहा: ${phrase}? हाँ या नहीं।`,
