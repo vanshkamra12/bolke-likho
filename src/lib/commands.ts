@@ -1,6 +1,6 @@
 // Voice command recognition: fuzzy matching of what she said against the
 // command phrases. Tolerant of accents and short filler words; a half-clear match is confirmed before it runs.
-import { extractNumber, normalizeForMatch, similarity } from "./text";
+import { extractNumber, normalizeForMatch, parseNumberToken, similarity } from "./text";
 
 export type CommandId =
   | "start"
@@ -153,6 +153,20 @@ export function looksLikeCommand(text: string): CommandMatch | null {
   const m = matchCommand(text);
   if (!m.id || m.id === "yes" || m.id === "no") return null;
   return m.decision === "run" ? m : null;
+}
+
+const NUMBER_FILLERS = new Set(["नंबर", "number", "no"].map(normalizeForMatch));
+
+/**
+ * A dictation that is only "लाइन 1" / "line one" and nothing else: Chrome often
+ * keeps just that much of "लाइन 1 हटाओ". Returns the number, or null.
+ */
+export function bareLineNumber(text: string): number | null {
+  const tokens = normalizeForMatch(text)
+    .split(" ")
+    .filter((t) => t && !NUMBER_FILLERS.has(t));
+  if (tokens.length !== 2 || !LINE_WORDS.has(tokens[0])) return null;
+  return parseNumberToken(tokens[1]);
 }
 
 const YES_NO_VARIANTS = [

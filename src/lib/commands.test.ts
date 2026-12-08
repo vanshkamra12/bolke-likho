@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeCommand, matchCommand, onlyYesNo, yesNo } from "./commands";
-import { findFlags, parseGlossary, parseQuestions } from "./flags";
+import { bareLineNumber, looksLikeCommand, matchCommand, onlyYesNo, yesNo } from "./commands";
+import { findFlags, nearGlossary, parseGlossary, parseQuestions } from "./flags";
 import { applySpokenPunctuation, digitsToHindiWords, extractNumber, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 
 describe("command matching", () => {
@@ -195,5 +195,54 @@ describe("doubtful words", () => {
 
   it("caps flags at 3 per segment", () => {
     expect(findFlags("1 2 3 4 5 6".split(" "), questions, glossary)).toHaveLength(3);
+  });
+});
+
+describe("half commands and number words", () => {
+  it("reads line numbers said as digits, Hindi, English, or English in Devanagari", () => {
+    for (const [heard, n] of [
+      ["लाइन 9 सुनाओ", 9],
+      ["लाइन ९ सुनाओ", 9],
+      ["लाइन नौ सुनाओ", 9],
+      ["line nine सुनाओ", 9],
+      ["लाइन नाइन सुनाओ", 9],
+      ["लाइन सेवन सुनाओ", 7],
+      ["लाइन एट सुनाओ", 8],
+      ["लाइन टेन सुनाओ", 10],
+      ["लाइन twelve सुनाओ", 12],
+      ["लाइन ट्वेंटी सुनाओ", 20],
+      ["लाइन बीस सुनाओ", 20],
+    ] as const) {
+      const m = matchCommand(heard);
+      expect([m.id, m.n, m.decision], heard).toEqual(["readLine", n, "run"]);
+    }
+    expect(matchCommand("प्रश्न थ्री पढ़ो").n).toBe(3);
+    expect(matchCommand("question eleven").n).toBe(11);
+  });
+
+  it("spots a dictation that is only 'line + number'", () => {
+    expect(bareLineNumber("Line one")).toBe(1);
+    expect(bareLineNumber("लाइन 1")).toBe(1);
+    expect(bareLineNumber("लाइन नंबर तीन")).toBe(3);
+    expect(bareLineNumber("line 2.")).toBe(2);
+    expect(bareLineNumber("Line one attack")).toBeNull();
+    expect(bareLineNumber("पहली लाइन")).toBeNull();
+    expect(bareLineNumber("लाइन लंबी है")).toBeNull();
+  });
+});
+
+describe("key-term near misses", () => {
+  const glossary = parseGlossary("chlorophyll=क्लोरोफिल\nGDP=जीडीपी\nphotosynthesis=फोटोसिंथेसिस\noxygen=ऑक्सीजन\nlight=प्रकाश");
+
+  it("catches Chrome's garbled key term from a real run", () => {
+    const flags = findFlags("पौधे क्लोरओपीहेन से भोजन बनाते हैं".split(" "), [], glossary);
+    expect(flags).toEqual([{ index: 1, word: "क्लोरओपीहेन", suggestion: "क्लोरोफिल", status: "open", misses: 0 }]);
+    expect(nearGlossary("क्लोरोफ़ील", glossary)?.hindi).toBe("क्लोरोफिल");
+    expect(nearGlossary("फोटोसिंथेटिक", glossary)?.hindi).toBe("फोटोसिंथेसिस");
+  });
+
+  it("does not flag ordinary Hindi words", () => {
+    const ordinary = "पौधे पत्तियाँ सूरज रोशनी भोजन बनाते हैं क्लास फोटो ऑक्सीकरण प्रक्रिया प्रकृति जीवन कारण क्लोज़ किया क्लोरीन";
+    expect(findFlags(ordinary.split(" "), [], glossary)).toEqual([]);
   });
 });

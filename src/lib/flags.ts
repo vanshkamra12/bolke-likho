@@ -20,13 +20,41 @@ export function paperWords(questions: Question[]): Set<string> {
   return set;
 }
 
+const ASPIRATED: Record<string, string> = { ख: "क", घ: "ग", छ: "च", झ: "ज", ठ: "ट", ढ: "ड", थ: "त", ध: "द", फ: "प", भ: "ब" };
+const VOWEL_SIGN: Record<string, string> = { आ: "ा", इ: "ि", ई: "ि", उ: "ु", ऊ: "ु", ए: "े", ऐ: "ै", ओ: "ो", औ: "ौ", ऑ: "ॉ" };
+
 /**
- * The glossary term a word is close to but not equal to: 1 edit for short
- * terms, 2 for longer ones; a looser limit would flag ordinary Hindi words.
+ * A rough sound key for comparing a heard word with a key term: no halant, short
+ * and long vowels merged, aspirated consonants merged with plain ones (फ = प),
+ * and vowel letters written as signs (क्लोरओ = क्लोरो). Chrome often garbles the end
+ * of a long technical word while getting its start right.
+ */
+export function soundKey(normalised: string): string {
+  return normalised
+    .replace(/्/g, "")
+    .replace(/ी/g, "ि")
+    .replace(/ू/g, "ु")
+    .replace(/[खघछझठढथधफभ]/g, (c) => ASPIRATED[c])
+    .replace(/[आइईउऊएऐओऔऑ]/g, (c) => VOWEL_SIGN[c]);
+}
+
+function commonPrefix(a: string, b: string): number {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return i;
+}
+
+/**
+ * The glossary term a heard word is close to but not equal to:
+ * - 1 edit, or 2 for terms of 8+ letters; or the same sound key; or
+ * - by sound, the word starts with at least 3/4 of the term (and 5+ letters) and
+ *   is not much longer: "क्लोरओपीहेन" for "क्लोरोफिल". Ordinary words that only share
+ *   a short start with a term ("ऑक्सीकरण" and "ऑक्सीजन") are not flagged.
  */
 export function nearGlossary(word: string, glossary: GlossaryTerm[]): GlossaryTerm | null {
   const w = normalizeForMatch(bareWord(word));
   if (w.length < 3) return null;
+  const wKey = soundKey(w);
   let best: { term: GlossaryTerm; d: number } | null = null;
   for (const term of glossary) {
     for (const form of [term.hindi, term.english]) {
@@ -34,8 +62,13 @@ export function nearGlossary(word: string, glossary: GlossaryTerm[]): GlossaryTe
       if (!f) continue;
       if (f === w) return null; // exact glossary word: trusted
       const d = editDistance(w, f);
-      const limit = f.length <= 5 ? 1 : 2;
-      if (d <= limit && (!best || d < best.d)) best = { term, d };
+      // 2 edits only for long terms: with 7 letters, "ऑक्सीकरण" is 2 edits from "ऑक्सीजन".
+      const limit = f.length < 8 ? 1 : 2;
+      const fKey = soundKey(f);
+      const prefix = commonPrefix(wKey, fKey);
+      const startsLike = prefix >= Math.max(5, Math.ceil(fKey.length * 0.75)) && wKey.length <= fKey.length + 4;
+      const soundsSame = wKey === fKey; // e.g. only a vowel length or an aspirate differs
+      if ((d <= limit || startsLike || soundsSame) && (!best || d < best.d)) best = { term, d };
     }
   }
   return best?.term ?? null;

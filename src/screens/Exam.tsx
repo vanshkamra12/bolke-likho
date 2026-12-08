@@ -144,7 +144,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -259,6 +259,11 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </svg>
           <span>{lastSpoken || "…"}</span>
         </div>
+        {heardUnclear && (
+          <div className="heard" aria-hidden>
+            Not understood. Chrome heard: <span lang="hi">“{heardUnclear}”</span>
+          </div>
+        )}
 
         {state.status === "submitted" && (
           <div className="done" ref={doneRef}>

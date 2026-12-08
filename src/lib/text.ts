@@ -53,9 +53,13 @@ const NUMBER_WORDS: Record<string, number> = {
   एक: 1, दो: 2, तीन: 3, चार: 4, पांच: 5, पाँच: 5, छह: 6, छः: 6, छे: 6, सात: 7,
   आठ: 8, नौ: 9, दस: 10, ग्यारह: 11, बारह: 12, तेरह: 13, चौदह: 14, पंद्रह: 15,
   सोलह: 16, सत्रह: 17, अठारह: 18, उन्नीस: 19, बीस: 20,
-  // English, and English as Devanagari
+  // English, and English as Devanagari (Chrome's hi-IN recogniser writes either)
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
-  nine: 9, ten: 10, वन: 1, टू: 2, थ्री: 3, फोर: 4, फाइव: 5, सिक्स: 6,
+  nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15,
+  sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+  वन: 1, टू: 2, थ्री: 3, थ्रि: 3, फोर: 4, फॉर: 4, फाइव: 5, सिक्स: 6, सेवन: 7, सेविन: 7,
+  एट: 8, एइट: 8, ऐट: 8, नाइन: 9, टेन: 10, इलेवन: 11, ट्वेल्व: 12, थर्टीन: 13,
+  फोर्टीन: 14, फिफ्टीन: 15, सिक्सटीन: 16, सेवनटीन: 17, एटीन: 18, नाइनटीन: 19, ट्वेंटी: 20,
   first: 1, second: 2, third: 3, पहला: 1, दूसरा: 2, तीसरा: 3, चौथा: 4,
 };
 

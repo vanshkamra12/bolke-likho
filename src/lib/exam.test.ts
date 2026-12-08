@@ -231,6 +231,37 @@ describe("listening by tapping keys", () => {
     expect(lines(c)).toEqual(["दूसरी बात", "लाइन 1 हटाओ"]);
   });
 
+  it("'समझ नहीं आया' shows and logs what the recogniser heard", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "command", "आज मौसम अच्छा है");
+    expect(spoken().at(-1)).toBe("समझ नहीं आया। मदद के लिए बोलिए: मदद।");
+    expect(c.snapshot().heardUnclear).toBe("आज मौसम अच्छा है");
+    expect(c.snapshot().state.log.at(-1)?.detail).toBe("Not understood: “आज मौसम अच्छा है”");
+    await c.toggle("dictate"); // cleared when she next speaks
+    expect(c.snapshot().heardUnclear).toBe("");
+  });
+
+  it("a dictation that is only 'line + number' is written only if she says so", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "Line one"); // Chrome kept only this much of "लाइन 1 हटाओ"
+    expect(spoken().at(-1)).toBe("क्या इसे उत्तर में लिखूँ? हाँ या नहीं।");
+    expect(lines(c)).toEqual([]);
+    await listen(c, "command", "नहीं");
+    expect(spoken().at(-1)).toBe("आदेश के लिए एंटर दबाकर बोलिए।");
+    expect(lines(c)).toEqual([]);
+
+    await listen(c, "dictate", "लाइन 2");
+    await listen(c, "dictate", "हाँ"); // the reply may come with Space as well
+    expect(lines(c)).toEqual(["लाइन 2"]);
+  });
+
+  it("logs which recogniser wrote each line", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पौधे हरे होते हैं");
+    expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome speech, laptop (online|offline)$/);
+    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/\[Chrome speech, laptop (online|offline)\]$/);
+  });
+
   it("speed commands change the app's voice, but not a screen reader's", async () => {
     const self = new ExamController(makeState());
     await listen(self, "command", "तेज़ बोलो");

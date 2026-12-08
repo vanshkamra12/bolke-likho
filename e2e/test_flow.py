@@ -148,6 +148,21 @@ def main():
         def spoken():
             return " ".join(page.evaluate("window.__spoken"))
 
+        def reset_spoken(quiet=0.3, timeout=5.0):
+            """Clear what was spoken, but first let the previous reply finish: the app
+            speaks long replies sentence by sentence, and a late sentence must not land
+            in the next check."""
+            end = time.time() + timeout
+            last, since = None, time.time()
+            while time.time() < end:
+                count = page.evaluate("window.__spoken.length")
+                if count != last:
+                    last, since = count, time.time()
+                elif time.time() - since >= quiet:
+                    break
+                time.sleep(0.05)
+            page.evaluate("window.__spoken = []")
+
         def wait_spoken(fragment, timeout=6.0):
             end = time.time() + timeout
             while time.time() < end:
@@ -185,13 +200,13 @@ def main():
             )
 
         def command(text, expect):
-            page.evaluate("window.__spoken = []")
+            reset_spoken()
             give_command(text)
             ok = wait_spoken(expect)
             check(f'Enter "{text}" -> "{expect}"', ok, spoken())
 
         def dictate(text, expect):
-            page.evaluate("window.__spoken = []")
+            reset_spoken()
             speak_answer(text)
             ok = wait_spoken(expect)
             check(f'Space "{text[:30]}…" -> "{expect}"', ok, spoken())
@@ -250,7 +265,7 @@ def main():
         command("पूरा उत्तर सुनाओ", "हिस्सा 2। दूसरा कारण")
 
         # Pressing the key twice quickly with nothing said is a cancel: silent.
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         speak_answer(None, ms=200)
         time.sleep(0.8)
         check("Space twice fast, nothing said: silent", spoken() == "", spoken())
@@ -261,7 +276,9 @@ def main():
         check("Enter twice fast, nothing said: silent", spoken() == "", spoken())
 
         command("आज मौसम बहुत अच्छा है और धूप निकली है", "समझ नहीं आया")
-        page.evaluate("window.__spoken = []")
+        check("'समझ नहीं आया' shows what Chrome heard",
+              "आज मौसम बहुत अच्छा है" in page.inner_text(".heard"), page.inner_text(".exam-app")[-300:])
+        reset_spoken()
         give_command("आखरी लाइन सुना")  # half-understood: runs, or asks to confirm
         ok = wait_spoken("क्या आपने कहा: आखिरी लाइन") or wait_spoken("दूसरा कारण चर्बी")
         check("near-miss command runs or is confirmed", ok, spoken())
@@ -341,7 +358,7 @@ def main():
         dictate("", "आवाज़ पहचानने में दिक्कत हुई")
         check("recognition error is not called 'no internet'", "इंटरनेट" not in spoken(), spoken())
         check("short failed hold writes nothing", page.inner_text(".answer") == before)
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         speak_answer(None, ms=1700)
         check("failed long hold keeps her audio", wait_spoken("आवाज़ सुरक्षित है, पर लिखी नहीं गई"), spoken())
         check("audio-only line shown", "[ऑडियो" in page.inner_text(".answer"), page.inner_text(".answer"))
@@ -355,7 +372,7 @@ def main():
 
         # Focus lost while she dictates (Alt+Tab, a popup): listening must end and what
         # she said must be kept, not left listening forever.
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         say_next("पत्तियाँ हरी होती हैं")
         page.keyboard.press(" ")
         time.sleep(0.9)
@@ -365,7 +382,7 @@ def main():
         command("इसे हटाओ", "हटा दिया: पत्तियाँ हरी")
 
         # Enter during a dictation ends the dictation; it does not start a command.
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         say_next("एंटर से खत्म हुआ वाक्य")
         page.keyboard.press(" ")
         time.sleep(0.9)
@@ -379,14 +396,14 @@ def main():
         # A dictation that reaches its limit (180 s; shortened here) ends by itself, her
         # words are kept, she is told, and the next Space works.
         page.evaluate("window.__bolkeMaxListenMs = 1500")
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         say_next("बहुत देर तक बोला वाक्य")
         page.keyboard.press(" ")
         check("dictation limit: mic closes by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
         check("dictation limit: words kept", "बहुत देर तक बोला" in page.inner_text(".answer"))
         check("dictation limit: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
         # A command with nothing said ends by itself too (8 s; shortened here).
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         page.keyboard.press("Enter")
         check("command with nothing said ends by itself", wait_spoken("कुछ सुनाई नहीं दिया"), spoken())
         page.evaluate("window.__bolkeMaxListenMs = 0")
@@ -396,7 +413,7 @@ def main():
 
         # Space pressed while the previous answer is still being processed is not lost.
         page.evaluate("window.__stopDelay = 700")
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         speak_answer("पहला हिस्सा", ms=900)
         speak_answer("दूसरा हिस्सा", ms=1600)
         page.evaluate("window.__stopDelay = 0")
@@ -410,13 +427,13 @@ def main():
         command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
 
         # F2 (or "मैं कहाँ हूँ"): question, lines and time left.
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         page.keyboard.press("F2")
         check("F2 says where she is", wait_spoken("प्रश्न 1, कुल 3।") and wait_spoken("बचे हैं"), spoken())
         command("मैं कहाँ हूँ", "प्रश्न 1, कुल 3।")
 
         # Ctrl belongs to the screen reader: the app does nothing with it.
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         page.keyboard.press("Control")
         time.sleep(0.5)
         check("Ctrl alone does nothing", spoken() == "" and "सुन रहा है" not in page.inner_text(".mic"), spoken())
@@ -440,6 +457,27 @@ def main():
         command("लाइन 2 हटाओ", "हटा दिया: यह 1857")
         command("वापस लाओ", "वापस आ गया")
         command("लाइन 9 सुनाओ", "लाइन 9 नहीं है। इस प्रश्न में 2 लाइनें हैं")
+        command("लाइन नाइन सुनाओ", "लाइन 9 नहीं है")  # English number word in Devanagari
+        command("line two सुनाओ", "लाइन 2। यह 1857")
+
+        # Only "लाइन 1" dictated (Chrome dropped "हटाओ"): asked before writing.
+        before = page.inner_text(".answer")
+        dictate("Line one", "क्या इसे उत्तर में लिखूँ")
+        command("नहीं", "आदेश के लिए एंटर दबाकर बोलिए")
+        time.sleep(0.3)
+        check("bare 'Line one' is not written on नहीं", page.inner_text(".answer") == before, page.inner_text(".answer"))
+
+        # A key term Chrome garbled on a real run is still offered for confirmation.
+        dictate("पौधे क्लोरओपीहेन से भोजन बनाते हैं", "क्या आपका मतलब क्लोरोफिल है")
+        command("हाँ", "बदल दिया: क्लोरोफिल")
+        command("इसे हटाओ", "हटा दिया: पौधे क्लोरोफिल से")
+
+        # Each line's log entry says which recogniser wrote it and whether the laptop was online.
+        ctx.set_offline(True)
+        dictate("बिना इंटरनेट लिखी लाइन", "प्रश्न 1 में लिख लिया")
+        ctx.set_offline(False)
+        time.sleep(0.3)
+        command("इसे हटाओ", "हटा दिया: बिना इंटरनेट")
         command("लाइन 2 मत हटाओ", "समझ नहीं आया")
 
         # Speaking speed.
@@ -454,7 +492,7 @@ def main():
         page.evaluate("window.__slowSpeech = true")
         command("मदद", "उत्तर लिखवाने के लिए")
         time.sleep(0.3)
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         give_command("कितना समय बचा है")
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a long reply", wait_spoken("बचे हैं"), spoken())
@@ -464,7 +502,7 @@ def main():
         command("मदद", "उत्तर लिखवाने के लिए")
         command("दोहराओ", "उत्तर लिखवाने के लिए")
         time.sleep(0.3)
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         give_command("कितना समय बचा है")
         page.evaluate("window.__slowSpeech = false")
         check("key press interrupts a 'दोहराओ' replay", wait_spoken("बचे हैं"), spoken())
@@ -483,7 +521,7 @@ def main():
         print("Reload and resume")
         page.reload()
         page.wait_for_selector("text=to continue the exam")
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         page.keyboard.press("a")
         check("resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
         txt = page.inner_text(".answer")
@@ -508,6 +546,10 @@ def main():
         check("re-said word replaced", "यह 1857 में होता है" in script)
         check("rejected and deleted lines are gone", "सूरज" not in script and "[ऑडियो" not in script)
         check("blank question marked", "उत्तर नहीं दिया" in script)
+        # Each clip is read from IndexedDB after the script renders: wait for them.
+        end = time.time() + 5
+        while time.time() < end and page.locator(".teacher audio").count() < 4:
+            time.sleep(0.1)
         audio_count = page.locator(".teacher audio").count()
         check("teacher has audio for each segment", audio_count >= 4, f"{audio_count} players")
         tags = page.locator(".segs .tag").all_inner_texts()
@@ -515,6 +557,12 @@ def main():
         check("teacher audio list in question order, numbered by line",
               qs == sorted(qs) and tags[:2] == ["Q1 · line 1", "Q1 · line 2"], tags)
         log = page.inner_text(".log")
+        check("log names the recogniser and network for each line, and network changes",
+              "[Chrome speech, laptop online]" in log
+              and "बिना इंटरनेट लिखी लाइन (confidence 92%) [Chrome speech, laptop offline]" in log
+              and "Laptop went offline" in log and "Laptop back online" in log,
+              [l for l in log.splitlines() if "Laptop" in l or "offline" in l])
+        check("log keeps what Chrome heard when not understood", "Not understood: “आज मौसम" in log)
         check("log records edits",
               "changed to 'क्लोरोफिल'" in log and "(student confirmed)" in log and "(student re-said it)" in log, log[-600:])
         check("log is in plain words for the teacher",
@@ -553,7 +601,7 @@ def main():
 
         print("Screen-reader mode")
         page.check("input[value=screenreader]")
-        page.evaluate("window.__spoken = []")
+        reset_spoken()
         page.click("text=Start exam")
 
         def wait_live(fragment, timeout=6.0):

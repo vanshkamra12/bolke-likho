@@ -4,7 +4,16 @@
 import type { ExamState, Flag, LogEntry, Segment } from "../types";
 import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord, type FlagRef } from "./answer";
 import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
-import { HELP_TEXT, looksLikeCommand, matchCommand, onlyYesNo, yesNo, type CommandId, type CommandMatch } from "./commands";
+import {
+  bareLineNumber,
+  HELP_TEXT,
+  looksLikeCommand,
+  matchCommand,
+  onlyYesNo,
+  yesNo,
+  type CommandId,
+  type CommandMatch,
+} from "./commands";
 import { findFlags } from "./flags";
 import { SAY } from "./phrases";
 import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
@@ -35,6 +44,7 @@ type Pending =
   | ({ kind: "flag" } & FlagRef)
   | ({ kind: "flagRetry" } & FlagRef) // she said "no": the next Space hold re-says that word
   | { kind: "lowConfidence"; segId: string }
+  | { kind: "writeLine"; text: string; audio: Blob | null; confidence: number } // dictated only "लाइन 1"
   | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number };
 
 export interface Snapshot {
@@ -45,6 +55,8 @@ export interface Snapshot {
   remainingSec: number;
   needsResume: boolean;
   waitingFor: string | null;
+  /** What the recogniser heard when the app said "समझ नहीं आया", for the screen. */
+  heardUnclear: string;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -100,6 +112,7 @@ export class ExamController {
   /** A key pressed while `busy`; it starts as soon as the previous listen is done. */
   private queuedHold: ListenKind | null = null;
   private interim = "";
+  private heardUnclear = "";
   private lastSpoken = "";
   private needsResume = false;
 
@@ -159,6 +172,7 @@ export class ExamController {
       remainingSec: this.remainingSec(),
       needsResume: this.needsResume,
       waitingFor: this.pending ? this.pending.kind : null,
+      heardUnclear: this.heardUnclear,
     };
   }
 
@@ -207,6 +221,9 @@ export class ExamController {
     // The timer runs even if the mic fails, so the clock never silently stops.
     this.timer = window.setInterval(() => this.tick(), 1000);
     void loadVoices(); // after a reload Setup never ran, so pick the Hindi voice here
+    window.addEventListener("online", this.onNetwork);
+    window.addEventListener("offline", this.onNetwork);
+    void this.logOnDeviceStatus();
     try {
       await this.recorder.init();
     } catch (e) {
@@ -225,9 +242,31 @@ export class ExamController {
     this.say(SAY.greet(this.state.config.studentName));
   }
 
+  /** The laptop's network went up or down: note it in the teacher's log. */
+  private onNetwork = () => {
+    this.log("system", navigator.onLine ? "Laptop back online" : "Laptop went offline");
+    this.commit();
+  };
+
+  /** For the log: is Chrome's on-device Hindi model installed for this site? */
+  private async logOnDeviceStatus() {
+    const R = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
+    if (this.state.config.engine !== "webspeech" || typeof R?.available !== "function") return;
+    try {
+      const status = await R.available({ langs: ["hi-IN"], processLocally: true });
+      if (this.disposed) return;
+      this.log("system", `Chrome on-device Hindi: ${status} (the app does not request on-device recognition)`);
+      this.commit();
+    } catch {
+      /* not supported in this Chrome */
+    }
+  }
+
   dispose() {
     this.disposed = true;
     window.clearInterval(this.timer);
+    window.removeEventListener("online", this.onNetwork);
+    window.removeEventListener("offline", this.onNetwork);
     this.clearListenTimers();
     setVoiceMode("self");
     this.engine.abort();
@@ -296,6 +335,7 @@ export class ExamController {
     this.listeningSince = Date.now();
     this.deferred = [];
     this.interim = "";
+    this.heardUnclear = "";
     this.emit();
     // A dictation that reaches the limit is ended and she is told; a command just ends.
     this.limitTimer = setTimeout(() => void this.endListen(kind === "dictate"), this.listenLimitMs(kind));
@@ -404,6 +444,9 @@ export class ExamController {
       this.pending = { kind: "confirmCommand", match: m };
       this.say(SAY.didYouSay(m.canonical ?? ""));
     } else {
+      // Show and log exactly what the recogniser returned, so a miss can be debugged.
+      this.heardUnclear = text;
+      this.log("command", `Not understood: “${text}”`);
       beepError();
       this.say(SAY.notUnderstood);
     }
@@ -614,6 +657,11 @@ export class ExamController {
       this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence };
       return this.say(SAY.wasItCommand);
     }
+    // Only "लाइन 1": probably half of "लाइन 1 हटाओ". Write it only if she says so.
+    if (bareLineNumber(text) !== null) {
+      this.pending = { kind: "writeLine", text, audio, confidence: heard.confidence };
+      return this.say(SAY.writeLineAsAnswer);
+    }
     await this.acceptDictation(text, audio, heard.confidence);
   }
 
@@ -653,13 +701,25 @@ export class ExamController {
       createdAt: Date.now(),
       hasAudio: Boolean(audio),
       audioOnly,
+      engine: this.engineLabel(),
     };
     if (audio) await saveAudio(seg.id, audio);
     s.segments = [...s.segments, seg];
     const note = audioOnly ? ` (${audioOnlyNote})` : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
-    this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note}`);
+    this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note} [${seg.engine}]`);
     this.commit();
     return seg;
+  }
+
+  /**
+   * Which recogniser wrote a line, and whether the laptop was online then. Chrome
+   * does not report whether its own result came from Google's servers or the
+   * on-device model; a line written while offline can only have come from the device.
+   */
+  private engineLabel(): string {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    const engine = this.state.config.engine === "sarvam" ? "Sarvam (server)" : "Chrome speech";
+    return `${engine}, laptop ${offline ? "offline" : "online"}`;
   }
 
   // ---- doubtful words ---------------------------------------------------------
@@ -751,6 +811,8 @@ export class ExamController {
         return this.say(SAY.wasItCommand);
       case "lowConfidence":
         return this.say(SAY.isItRight);
+      case "writeLine":
+        return this.say(SAY.writeLineAsAnswer);
     }
   }
 
@@ -768,6 +830,10 @@ export class ExamController {
       case "wasCommand":
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
         return this.acceptDictation(p.text, p.audio, p.confidence);
+      case "writeLine":
+        if (yes) return this.acceptDictation(p.text, p.audio, p.confidence);
+        this.log("command", `Not written: “${p.text}” (student said it was not her answer)`);
+        return this.say(SAY.useEnterForCommands);
       case "lowConfidence": {
         const seg = this.state.segments.find((x) => x.id === p.segId);
         if (!seg) return this.say(SAY.nothingDone);

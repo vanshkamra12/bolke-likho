@@ -40,6 +40,9 @@ export const SAY = {
   },
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
+  /** A dictation that was only "लाइन 1": half a command, or really her answer? */
+  writeLineAsAnswer: "क्या इसे उत्तर में लिखूँ? हाँ या नहीं।",
+  useEnterForCommands: "आदेश के लिए एंटर दबाकर बोलिए।",
 
   // Exam state
   startFirst: "पहले बोलिए: परीक्षा शुरू करो।",
