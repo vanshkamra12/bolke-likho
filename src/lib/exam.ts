@@ -18,7 +18,6 @@ import { findFlags } from "./flags";
 import { SAY } from "./phrases";
 import {
   ChromeEngine,
-  installLocalHindi,
   localHindiStatus,
   Recorder,
   SarvamEngine,
@@ -280,15 +279,13 @@ export class ExamController {
   }
 
   /**
-   * Find out whether Chrome's offline Hindi can be used. Chrome hides the real
-   * status from a site until it calls install(), so when the teacher installed it
-   * in Setup, call install() again: it returns at once if the model is there.
-   * Runs from Start (a click) or the first key press after a reload.
+   * Find out whether Chrome's offline Hindi can be used. Only checks: install()
+   * is never called here, because it would download Google's Hindi pack (about
+   * 60 MB) on any laptop. Only the teacher's "Install offline Hindi" click does that.
    */
   private async prepareOffline() {
     const c = this.chrome;
     if (!c) return;
-    if (this.state.config.offlineHindi) await installLocalHindi();
     c.localStatus = await localHindiStatus();
     if (this.disposed) return;
     this.log("system", `Chrome offline Hindi: ${c.localStatus}`);
@@ -315,7 +312,8 @@ export class ExamController {
     this.log("system", `Recognition: ${c.name} (${reason})`);
     this.commit();
     if (!announce) return;
-    if (wanted === "offline") this.say(mode === "offline" ? SAY.offlineMode : SAY.offlineNoModel);
+    // Without offline Hindi her audio will be kept, as it always was.
+    if (wanted === "offline") this.say(mode === "offline" ? SAY.offlineMode : SAY.audioKept);
     else this.say(SAY.onlineMode);
   }
 
@@ -334,9 +332,10 @@ export class ExamController {
     if (first.error === "network" && used === "online") {
       this.offlineByError = true;
       this.applyMode("offline", "network error", true); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
-    } else {
-      this.say(SAY.retrying);
     }
+    // The replay takes as long as her clip: tell her, so she is not left in silence.
+    // (The mic is closed here; say() would hold it back otherwise.)
+    this.say(SAY.retrying);
     const second = await c.recogniseClip(audio, other);
     this.log("system", `Retried with ${other === "offline" ? "Chrome on-device" : "Chrome online"}: ${second.text ? "heard text" : `no text (${second.error ?? "nothing heard"})`}`);
     this.commit();
@@ -365,8 +364,6 @@ export class ExamController {
     unlockAudio();
     this.recorder.resume();
     this.emit();
-    // A key press counts as a gesture: unlock offline Hindi for this page again.
-    if (this.chrome && this.state.config.offlineHindi) void this.prepareOffline();
     if (this.state.status === "ready") return this.greet();
     // The resume message says the time left, so alerts already passed are not repeated.
     const sec = this.remainingSec();

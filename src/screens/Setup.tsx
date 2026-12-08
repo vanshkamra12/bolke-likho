@@ -140,7 +140,6 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
         glossary: parseGlossary(glossary),
         engine,
         voiceMode,
-        offlineHindi: offline === "available",
       },
       baseline,
     );
@@ -263,7 +262,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 onClick={installOffline}
                 disabled={offline === "installing" || offline === "unsupported" || offline === "available"}
               >
-                Install offline Hindi (one time)
+                Install offline Hindi (one time, about 60 MB if not already on this laptop)
               </button>
               <span className="test-out offline-status" role="status">
                 {offline === "available"
@@ -274,7 +273,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                       ? "This browser has no offline Hindi. Without internet, her audio is kept but not written."
                       : offline === "failed"
                         ? "Could not install offline Hindi. Check the internet connection and try again."
-                        : "Not set up on this site yet. Click once: if it is already on this computer this is instant; otherwise it downloads."}
+                        : "Click Install offline Hindi once on this laptop to enable offline mode."}
               </span>
             </div>
             <label className="engine">

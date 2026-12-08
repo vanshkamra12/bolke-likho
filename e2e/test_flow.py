@@ -30,10 +30,11 @@ window.__rates = []; window.__cancels = 0;
 // On-device Hindi: Chrome reports "downloadable" to a site until it calls install().
 window.__localStatus = "downloadable"; window.__recModes = []; window.__recTracks = 0;
 window.__failNext = 0;        // the next N live listens fail with a network error
+window.__installs = 0;        // install() calls: each one may download Google's Hindi pack
 window.__localBroken = false; // on-device mode fails with language-not-supported and never ends
 class FakeRecognition {
   static async available() { return window.__localStatus; }
-  static async install() { window.__localStatus = "available"; return true; }
+  static async install() { window.__installs++; window.__localStatus = "available"; return true; }
   start(track) {
     this._on = true; window.__live++;
     window.__recModes.push(this.processLocally ? "local" : "cloud");
@@ -255,6 +256,7 @@ def main():
         # The greeting is spoken in parts, so wait for the part that names the keys.
         check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस") and wait_spoken("एंटर"), spoken())
         time.sleep(0.3)
+        check("Start never calls install() (no silent 60 MB download)", page.evaluate("window.__installs") == 0)
         check("Setup speech test stopped when the exam started", page.evaluate("window.__live") == 0,
               page.evaluate("window.__live"))
         check("role=application covers the exam only, with the live region inside",
@@ -497,7 +499,11 @@ def main():
         command("इसे हटाओ", "हटा दिया: पौधे क्लोरोफिल से")
 
         # Each line's log entry says which recogniser wrote it and whether the laptop was online.
+        # Offline Hindi was never installed here: she is told her audio is safe.
+        reset_spoken()
         ctx.set_offline(True)
+        check("offline without offline Hindi: 'इंटरनेट गया, आपकी आवाज़ सुरक्षित है'",
+              wait_spoken("इंटरनेट गया, आपकी आवाज़ सुरक्षित है") and "ऑफ़लाइन मोड" not in spoken(), spoken())
         dictate("बिना इंटरनेट लिखी लाइन", "प्रश्न 1 में लिख लिया")
         ctx.set_offline(False)
         time.sleep(0.3)
@@ -548,6 +554,7 @@ def main():
         reset_spoken()
         page.keyboard.press("a")
         check("resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
+        check("first key press after a reload never calls install()", page.evaluate("window.__installs") == 0)
         txt = page.inner_text(".answer")
         check("mic indicator idle after resume", "सुन रहा है" not in page.inner_text(".mic"))
         check("answers survived the reload", "क्लोरोफिल" in txt and "1857" in txt, txt)
@@ -650,10 +657,14 @@ def main():
         print("Offline and back online")
         page.goto(BASE + "/?reset")
         page.wait_for_selector("text=Start exam")
-        check("Setup: offline Hindi not yet set up on this site", "Not set up" in page.inner_text(".offline-status"))
+        check("Setup: tells the teacher to click Install offline Hindi once",
+              page.inner_text(".offline-status") == "Click Install offline Hindi once on this laptop to enable offline mode.",
+              page.inner_text(".offline-status"))
+        check("Setup: no install() before the click", page.evaluate("window.__installs") == 0)
         page.click("text=Install offline Hindi")
         page.wait_for_selector("text=Offline Hindi ready", timeout=5000)
-        check("Setup: Install offline Hindi makes it ready", page.is_disabled("text=Install offline Hindi"))
+        check("Setup: one click, one install(), and it is ready",
+              page.evaluate("window.__installs") == 1 and page.is_disabled("text=Install offline Hindi"))
         page.click("text=Start exam")
         wait_spoken("नमस्ते सीमा")
         command("परीक्षा शुरू करो", "प्रश्न 1।")
@@ -687,6 +698,8 @@ def main():
         page.evaluate("window.__failNext = 1")
         dictate("दोबारा कोशिश से लिखा उत्तर", "प्रश्न 2 में लिख लिया")
         check("network error: switched to offline mode", "इंटरनेट गया, ऑफ़लाइन मोड" in spoken(), spoken())
+        check("retry: she is told before her clip is replayed", "एक पल, दोबारा पढ़ रहे हैं" in spoken(), spoken())
+        check("no install() after Start in this exam either", page.evaluate("window.__installs") == 1)
         check("network error: her clip was replayed on-device",
               page.evaluate("window.__recTracks") == tracks + 1 and last_mode() == "local"
               and "दोबारा कोशिश से लिखा" in page.inner_text(".answer"), page.inner_text(".answer"))

@@ -40,10 +40,8 @@ export const SAY = {
   },
   // Online / offline recognition
   offlineMode: "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।",
-  /** Offline, and Chrome's offline Hindi is not installed for this site. */
-  offlineNoModel: "इंटरनेट गया। आपकी आवाज़ सुरक्षित रखी जाएगी, शिक्षक को बताइए।",
   onlineMode: "इंटरनेट वापस आ गया।",
-  retrying: "एक बार और कोशिश कर रहे हैं।",
+  retrying: "एक पल, दोबारा पढ़ रहे हैं।",
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
   /** A dictation that was only "लाइन 1": half a command, or really her answer? */
