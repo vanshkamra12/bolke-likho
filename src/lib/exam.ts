@@ -4,7 +4,7 @@
 import type { ExamState, Flag, LogEntry, Segment } from "../types";
 import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord, type FlagRef } from "./answer";
 import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
-import { HELP_TEXT, looksLikeCommand, matchCommand, yesNo, type CommandId, type CommandMatch } from "./commands";
+import { HELP_TEXT, looksLikeCommand, matchCommand, onlyYesNo, yesNo, type CommandId, type CommandMatch } from "./commands";
 import { findFlags } from "./flags";
 import { SAY } from "./phrases";
 import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
@@ -587,6 +587,14 @@ export class ExamController {
 
     // Re-saying a doubtful word: replace only that word.
     if (this.pending?.kind === "flagRetry") return this.onFlagRetry(this.pending, text);
+    // A yes/no question is open and all she said is "हाँ" or "नहीं": that is her
+    // answer (she pressed Space instead of Enter), not a line of her answer.
+    const yn = this.pending ? onlyYesNo(text) : null;
+    if (yn !== null) {
+      this.log("command", `Heard “${text}” (said with Space, taken as the reply)`);
+      this.unclearReplies = 0;
+      return this.resolvePending(yn);
+    }
     // Pressing Space during any other question skips it and keeps dictating.
     if (this.pending) this.clearPending();
 
@@ -599,7 +607,8 @@ export class ExamController {
       return this.say(SAY.hearingProblem(heard.error, false));
     }
 
-    // She may have held Space instead of Ctrl for a command: ask rather than write it.
+    // She may have pressed Space instead of Enter for a command: ask rather than write it.
+    // "हाँ" runs it; "नहीं" writes it as her answer after all.
     const cmd = looksLikeCommand(text);
     if (cmd) {
       this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence };

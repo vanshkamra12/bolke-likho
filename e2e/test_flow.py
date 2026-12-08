@@ -296,6 +296,39 @@ def main():
         command("नहीं", "प्रश्न 1 में लिख लिया")
         command("इसे हटाओ", "हटा दिया")
 
+        # Space instead of Enter for a reply: a dictated "हां" / "नहीं" answers the open
+        # question and is never written as a line.
+        def answer_lines():
+            return page.locator(".answer .seg").all_inner_texts()
+
+        before = len(answer_lines())
+        page.evaluate("window.__conf = 0.4")
+        dictate("बादल से बारिश होती है", "पक्का नहीं सुना")
+        page.evaluate("window.__conf = 0.92")
+        dictate("हां", "ठीक है।")
+        time.sleep(0.3)
+        lines_now = answer_lines()
+        check("dictated 'हां' answers the question and is not written",
+              len(lines_now) == before + 1 and "बादल से बारिश" in lines_now[-1], lines_now)
+        command("इसे हटाओ", "हटा दिया: बादल")
+        page.evaluate("window.__conf = 0.4")
+        dictate("गलत सुनी लाइन", "पक्का नहीं सुना")
+        page.evaluate("window.__conf = 0.92")
+        dictate("नहीं", "हटा दिया, दोबारा बोलिए")
+        time.sleep(0.3)
+        check("dictated 'नहीं' answers the question and is not written", len(answer_lines()) == before, answer_lines())
+
+        # A command said with Space (as Chrome really heard it) is asked about, not written.
+        dictate("Line one attack", "क्या यह आदेश था")
+        check("dictated command is not written", "attack" not in page.inner_text(".answer"), page.inner_text(".answer"))
+        command("हाँ", "हटा दिया: पौधे क्लोरोफिल")
+        command("वापस लाओ", "वापस आ गया")
+        # "नहीं": it was her answer after all, so it is written as she said it.
+        dictate("लाइन 1 हटाओ", "क्या यह आदेश था")
+        dictate("नहीं", "प्रश्न 1 में लिख लिया")
+        check("'नहीं' writes the dictated command as answer text", "लाइन 1 हटाओ" in answer_lines()[-1], answer_lines())
+        command("इसे हटाओ", "हटा दिया: लाइन 1 हटाओ")
+
         page.evaluate("window.__speechError = 'network'")
         dictate("", "इंटरनेट गया, आपकी आवाज़ सुरक्षित है")
         page.evaluate("window.__speechError = null")

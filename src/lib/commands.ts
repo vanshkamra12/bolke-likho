@@ -36,20 +36,24 @@ export const COMMANDS: Record<CommandId, string[]> = {
   prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन"],
   lastLine: ["आखिरी लाइन सुनाओ", "आखिरी लाइन", "last line", "लास्ट लाइन", "लास्ट लाइन सुनाओ"],
   fullAnswer: ["पूरा उत्तर सुनाओ", "पूरा जवाब सुनाओ", "उत्तर सुनाओ", "read answer", "full answer"],
-  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो"],
-  undo: ["वापस लाओ", "undo", "अनडू"],
+  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो", "ise hatao", "hatao"],
+  undo: ["वापस लाओ", "undo", "अनडू", "wapas lao", "vapas lao"],
   checkWords: ["शब्द जाँचो", "शब्द चेक करो", "check words", "चेक वर्ड्स"],
   time: ["कितना समय बचा है", "समय कितना बचा है", "कितना टाइम बचा है", "time left", "टाइम"],
   repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट"],
   help: ["मदद", "help", "हेल्प"],
   submit: ["उत्तर जमा करो", "जमा करो", "submit", "सबमिट", "सबमिट करो"],
-  readLine: ["लाइन # सुनाओ", "लाइन # पढ़ो", "पंक्ति # सुनाओ", "पंक्ति # पढ़ो", "line # सुनाओ", "read line #"],
-  deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #"],
+  // Chrome's hi-IN recogniser often writes "लाइन 1 सुनाओ / हटाओ" in English letters,
+  // and has been heard to turn हटाओ into "attack" ("Line one attack").
+  readLine: ["लाइन # सुनाओ", "लाइन # पढ़ो", "पंक्ति # सुनाओ", "पंक्ति # पढ़ो", "line # सुनाओ", "read line #",
+    "line # sunao", "line # suno", "line # padho", "line # read"],
+  deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #",
+    "line # hatao", "line # delete", "line # attack", "लाइन # अटैक"],
   whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
   faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
   slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
-  yes: ["हाँ", "हाँ जी", "जी हाँ", "हाँ जमा करो", "yes", "यस", "सही", "सही है", "ठीक है"],
-  no: ["नहीं", "ना", "नहीं जी", "no", "नो", "गलत"],
+  yes: ["हाँ", "हा", "हाँ जी", "जी हाँ", "हाँ जमा करो", "yes", "यस", "haan", "han", "सही", "सही है", "ठीक है"],
+  no: ["नहीं", "नही", "ना", "नहीं जी", "no", "नो", "nahi", "nahin", "गलत"],
 };
 
 /**
@@ -140,11 +144,36 @@ export function yesNo(heard: string): boolean | null {
   return m.id === "yes";
 }
 
-/** True if dictated answer text is really just a command (e.g. she held the wrong key). */
+/**
+ * A dictation that is really a command (she pressed Space instead of Enter): the
+ * whole result matches a command as surely as a command would run. The app then
+ * asks "क्या यह आदेश था?" instead of writing it.
+ */
 export function looksLikeCommand(text: string): CommandMatch | null {
   const m = matchCommand(text);
   if (!m.id || m.id === "yes" || m.id === "no") return null;
-  return m.score >= 0.95 ? m : null;
+  return m.decision === "run" ? m : null;
+}
+
+const YES_NO_VARIANTS = [
+  ...COMMANDS.yes.map((v) => ({ v: normalizeForMatch(v), yes: true })),
+  ...COMMANDS.no.map((v) => ({ v: normalizeForMatch(v), yes: false })),
+];
+
+/**
+ * A dictation that is nothing but a yes or a no ("हां", "नहीं", "yes"), with accent
+ * and spelling variants. Unlike yesNo(), no extra words are allowed, so an answer
+ * such as "नहीं होता" is still written as an answer.
+ */
+export function onlyYesNo(heard: string): boolean | null {
+  const h = normalizeForMatch(heard);
+  if (!h) return null;
+  let best = { s: 0, yes: false };
+  for (const { v, yes } of YES_NO_VARIANTS) {
+    const s = similarity(h, v);
+    if (s > best.s) best = { s, yes };
+  }
+  return best.s >= RUN_AT ? best.yes : null;
 }
 
 export const HELP_TEXT =

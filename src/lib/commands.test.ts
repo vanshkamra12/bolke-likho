@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeCommand, matchCommand, yesNo } from "./commands";
+import { looksLikeCommand, matchCommand, onlyYesNo, yesNo } from "./commands";
 import { findFlags, parseGlossary, parseQuestions } from "./flags";
 import { applySpokenPunctuation, digitsToHindiWords, extractNumber, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 
@@ -82,6 +82,30 @@ describe("command matching", () => {
   it("notices a command dictated by mistake, but not an answer", () => {
     expect(looksLikeCommand("अगला प्रश्न")?.id).toBe("next");
     expect(looksLikeCommand("प्रकाश संश्लेषण एक प्रक्रिया है")).toBeNull();
+    expect(looksLikeCommand("1857 में मंगल पांडे ने विद्रोह शुरू किया")).toBeNull();
+    expect(looksLikeCommand("लंबे उत्तर की पंक्ति संख्या एक जो स्क्रीन को भरती है")).toBeNull();
+  });
+
+  it("notices line commands in English letters and Chrome's mishearings", () => {
+    for (const [heard, id] of [
+      ["Line one attack", "deleteLine"], // heard on a real run for "लाइन 1 हटाओ"
+      ["line 1 hatao", "deleteLine"],
+      ["लाइन 1 हटाओ", "deleteLine"],
+      ["Line two sunao", "readLine"],
+      ["लाइन दो सुनाओ", "readLine"],
+    ] as const) {
+      const m = looksLikeCommand(heard);
+      expect(m?.id, heard).toBe(id);
+      expect(m?.n, heard).toBe(heard.match(/two|दो/i) ? 2 : 1);
+    }
+    expect(looksLikeCommand("हां")).toBeNull(); // yes/no is handled separately
+  });
+
+  it("recognises a dictation that is only a yes or a no", () => {
+    for (const y of ["हां", "हाँ", "हाँ।", "Yes", "yes", "हाँ जी", "haan"]) expect(onlyYesNo(y), y).toBe(true);
+    for (const n of ["नहीं", "नहीं।", "नही", "No", "nahi"]) expect(onlyYesNo(n), n).toBe(false);
+    // Anything more is an answer, not a reply.
+    for (const a of ["नहीं होता", "हाँ यह सही है", "नाम", "हालत", "पत्ते हरे होते हैं", ""]) expect(onlyYesNo(a), a).toBeNull();
   });
 });
 

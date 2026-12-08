@@ -187,6 +187,50 @@ describe("listening by tapping keys", () => {
     expect(c.snapshot().state.log.map((l) => l.detail)).toContain("Deleted Q1 line 2: दूसरी बात");
   });
 
+  it("a dictated हाँ/नहीं answers the open question instead of becoming a line", async () => {
+    const c = new ExamController(makeState());
+    // A low-confidence line is read back and she is asked "सही है?".
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1500);
+    engine().next = { text: "सूरज की रोशनी", confidence: 0.4 };
+    await c.toggle("dictate");
+    expect(c.snapshot().waitingFor).toBe("lowConfidence");
+    await listen(c, "dictate", "हां"); // Space instead of Enter
+    expect(lines(c)).toEqual(["सूरज की रोशनी"]);
+    expect(spoken().at(-1)).toBe("ठीक है।");
+    expect(c.snapshot().waitingFor).toBe(null);
+
+    // The same with नहीं: the read-back line is removed, nothing new is written.
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1500);
+    engine().next = { text: "गलत सुनी बात", confidence: 0.4 };
+    await c.toggle("dictate");
+    await listen(c, "dictate", "नहीं");
+    expect(lines(c)).toEqual(["सूरज की रोशनी"]);
+    expect(spoken().at(-1)).toBe("हटा दिया, दोबारा बोलिए।");
+
+    // With no question open, an answer that merely contains नहीं is written.
+    await listen(c, "dictate", "नहीं होता");
+    expect(lines(c)).toEqual(["सूरज की रोशनी", "नहीं होता"]);
+  });
+
+  it("a command said with Space is asked about, not written", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पहली बात");
+    await listen(c, "dictate", "दूसरी बात");
+    await listen(c, "dictate", "Line one attack");
+    expect(spoken().at(-1)).toBe("क्या यह आदेश था? हाँ या नहीं।");
+    expect(lines(c)).toEqual(["पहली बात", "दूसरी बात"]);
+    await listen(c, "command", "हाँ");
+    expect(lines(c)).toEqual(["दूसरी बात"]); // ran "लाइन 1 हटाओ"
+
+    // नहीं: it was her answer after all, so it is written as said.
+    await listen(c, "dictate", "लाइन 1 हटाओ");
+    expect(c.snapshot().waitingFor).toBe("wasCommand");
+    await listen(c, "dictate", "नहीं"); // the reply itself may come with Space too
+    expect(lines(c)).toEqual(["दूसरी बात", "लाइन 1 हटाओ"]);
+  });
+
   it("speed commands change the app's voice, but not a screen reader's", async () => {
     const self = new ExamController(makeState());
     await listen(self, "command", "तेज़ बोलो");
