@@ -156,6 +156,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             <li key={s.id}>
               <span className="tag">
                 Q{s.q} · line {line}
+                {s.engine?.startsWith("Chrome on-device") && <span lang="hi"> · ऑफ़लाइन</span>}
               </span>
               <span className="seg-text" lang="hi">
                 {scriptText(s)}

@@ -99,6 +99,24 @@ describe("WebSpeechEngine (continuous mode, Chrome-like)", () => {
     expect(h.error).toBe("network");
   });
 
+  it("on-device mode sets processLocally, and a failure that never sends 'end' cannot hang", async () => {
+    const e = new WebSpeechEngine({ local: true });
+    expect(e.name).toBe("Chrome on-device");
+    await e.start();
+    expect((last() as any).processLocally).toBe(true);
+    // Chrome 158: language-not-supported, then no onend at all.
+    last().running = false;
+    last().onerror?.({ error: "language-not-supported" });
+    const t0 = Date.now();
+    const h = await e.stop();
+    expect(Date.now() - t0).toBeLessThan(100); // not the 2 s final-result wait
+    expect(h).toEqual({ text: "", confidence: 0, error: "unavailable" });
+    // The default engine never asks for on-device recognition.
+    const online = new WebSpeechEngine();
+    await online.start();
+    expect((last() as any).processLocally).toBeUndefined();
+  });
+
   it("ignores late events from the previous hold's instance", async () => {
     const e = new WebSpeechEngine();
     await e.start();

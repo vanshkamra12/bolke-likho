@@ -23,7 +23,19 @@ vi.mock("./speech", () => {
     static last: FakeEngine;
     onInterim?: (t: string) => void;
     onFinal?: () => void;
-    next: { text: string; confidence: number } = { text: "", confidence: 0 };
+    next: { text: string; confidence: number; error?: string } = { text: "", confidence: 0 };
+    mode = "online";
+    localStatus = "available";
+    get localReady() {
+      return this.localStatus === "available";
+    }
+    get name() {
+      return this.mode === "offline" ? "Chrome on-device" : "Chrome online";
+    }
+    setMode = vi.fn((m: string) => {
+      this.mode = m;
+    });
+    recogniseClip = vi.fn(async (_blob: Blob, _mode: string) => ({ text: "", confidence: 0 }) as { text: string; confidence: number; error?: string });
     constructor() {
       FakeEngine.last = this;
     }
@@ -36,23 +48,42 @@ vi.mock("./speech", () => {
     abort = vi.fn();
   }
   class FakeRecorder {
+    static clip: Blob | null = null; // what stop() returns
     ready = true;
     init = vi.fn(async () => {});
     resume = vi.fn();
     close = vi.fn();
     start = vi.fn();
-    stop = vi.fn(async () => null);
+    stop = vi.fn(async () => FakeRecorder.clip);
     level = () => 0;
   }
-  return { WebSpeechEngine: FakeEngine, SarvamEngine: FakeEngine, Recorder: FakeRecorder };
+  return {
+    ChromeEngine: FakeEngine,
+    SarvamEngine: FakeEngine,
+    Recorder: FakeRecorder,
+    installLocalHindi: vi.fn(async () => true),
+    localHindiStatus: vi.fn(async () => "available"),
+  };
 });
 
 import { ExamController } from "./exam";
 import * as speech from "./speech";
 import * as voice from "./voice";
 
-type Fake = { next: { text: string; confidence: number }; onInterim?: (t: string) => void; onFinal?: () => void; start: any; stop: any };
-const engine = () => (speech.WebSpeechEngine as unknown as { last: Fake }).last;
+type Fake = {
+  next: { text: string; confidence: number; error?: string };
+  onInterim?: (t: string) => void;
+  onFinal?: () => void;
+  start: any;
+  stop: any;
+  mode: string;
+  localStatus: string;
+  setMode: any;
+  recogniseClip: any;
+};
+const engine = () => (speech.ChromeEngine as unknown as { last: Fake }).last;
+const setClip = (b: Blob | null) => ((speech.Recorder as unknown as { clip: Blob | null }).clip = b);
+const CLIP = new Blob(["x".repeat(6000)]);
 const spoken = () => vi.mocked(voice.speak).mock.calls.map((c) => c[0]);
 
 function makeState(over: Partial<ExamState["config"]> = {}): ExamState {
@@ -258,8 +289,8 @@ describe("listening by tapping keys", () => {
   it("logs which recogniser wrote each line", async () => {
     const c = new ExamController(makeState());
     await listen(c, "dictate", "पौधे हरे होते हैं");
-    expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome speech, laptop (online|offline)$/);
-    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/\[Chrome speech, laptop (online|offline)\]$/);
+    expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome online, laptop (online|offline)$/);
+    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/\[Chrome online, laptop (online|offline)\]$/);
   });
 
   it("speed commands change the app's voice, but not a screen reader's", async () => {
@@ -274,5 +305,126 @@ describe("listening by tapping keys", () => {
     await listen(sr, "command", "धीरे बोलो");
     expect(voice.changeRate).not.toHaveBeenCalled();
     expect(spoken().at(-1)).toBe("बोलने की गति स्क्रीन रीडर की सेटिंग में बदलिए।");
+  });
+});
+
+describe("online and offline recognition", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("goes offline with a fresh on-device recogniser, and back online; dictation and commands work in both", async () => {
+    const c = new ExamController(makeState());
+    c.networkChanged(false);
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+    expect(c.snapshot().engineMode).toBe("offline");
+    expect(spoken().at(-1)).toBe("इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।");
+    await listen(c, "dictate", "बिना इंटरनेट का उत्तर");
+    await listen(c, "command", "अगला प्रश्न");
+    expect(spoken().at(-1)).toBe("प्रश्न 2। दूसरा प्रश्न");
+    expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device, /);
+
+    c.networkChanged(true);
+    expect(engine().setMode).toHaveBeenLastCalledWith("online");
+    expect(c.snapshot().engineMode).toBe("online");
+    expect(spoken().at(-1)).toBe("इंटरनेट वापस आ गया।");
+    await listen(c, "dictate", "इंटरनेट वाला उत्तर");
+    await listen(c, "command", "उत्तर जमा करो");
+    await listen(c, "command", "हाँ जमा करो");
+    expect(c.snapshot().state.status).toBe("submitted");
+    expect(lines(c)).toEqual(["बिना इंटरनेट का उत्तर", "इंटरनेट वाला उत्तर"]);
+    expect(c.snapshot().state.segments[1].engine).toMatch(/^Chrome online, /);
+  });
+
+  it("without the offline model it stays online and says the audio will be kept", () => {
+    const c = new ExamController(makeState());
+    engine().localStatus = "downloadable";
+    c.networkChanged(false);
+    expect(engine().setMode).toHaveBeenLastCalledWith("online"); // still a fresh recogniser
+    expect(spoken().at(-1)).toBe("इंटरनेट गया। आपकी आवाज़ सुरक्षित रखी जाएगी, शिक्षक को बताइए।");
+  });
+
+  it("never switches engine in the middle of a listen", async () => {
+    const c = new ExamController(makeState());
+    await c.toggle("dictate");
+    c.networkChanged(false);
+    expect(engine().setMode).not.toHaveBeenCalled();
+    engine().next = { text: "बीच में इंटरनेट गया", confidence: 0.9 };
+    await c.toggle("dictate");
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+    expect(lines(c)).toEqual(["बीच में इंटरनेट गया"]);
+    expect(spoken()).toEqual(["प्रश्न 1 में लिख लिया।", "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।"]);
+  });
+
+  it("a network error: switches to on-device and retries her clip there", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    engine().recogniseClip.mockResolvedValueOnce({ text: "दोबारा पढ़ा गया उत्तर", confidence: 0.9 });
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(2000);
+    engine().next = { text: "", confidence: 0, error: "network" };
+    await c.toggle("dictate");
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+    expect(spoken()).toContain("इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।");
+    expect(engine().recogniseClip).toHaveBeenCalledTimes(1);
+    expect(engine().recogniseClip.mock.calls[0][1]).toBe("offline");
+    expect(lines(c)).toEqual(["दोबारा पढ़ा गया उत्तर"]);
+    expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device \(retry\), /);
+  });
+
+  it("network error and the retry fails too: the audio is kept, retried only once", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(2000);
+    engine().next = { text: "", confidence: 0, error: "network" };
+    await c.toggle("dictate");
+    expect(engine().recogniseClip).toHaveBeenCalledTimes(1);
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+    expect(spoken()).toContain("इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।");
+    expect(spoken().at(-1)).toBe("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।");
+  });
+
+  it("no text online with no error: retried on-device without switching first", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    engine().recogniseClip.mockResolvedValueOnce({ text: "ऑन-डिवाइस ने सुना", confidence: 0 });
+    await listen(c, "dictate", "", 2000);
+    expect(spoken()).toContain("एक बार और कोशिश कर रहे हैं।");
+    expect(lines(c)).toEqual(["ऑन-डिवाइस ने सुना"]);
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline"); // it works where online did not
+  });
+
+  it("clips over 30 s are kept as audio without a retry", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    await listen(c, "dictate", "", 31_000);
+    expect(engine().recogniseClip).not.toHaveBeenCalled();
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+  });
+
+  it("after a network error forced offline mode, online is tried again 30 s later", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(2000);
+    engine().next = { text: "", confidence: 0, error: "network" };
+    await c.toggle("dictate");
+    expect(engine().mode).toBe("offline");
+    setClip(null);
+    await vi.advanceTimersByTimeAsync(31_000);
+    await listen(c, "dictate", "फिर से ऑनलाइन");
+    expect(engine().setMode).toHaveBeenLastCalledWith("online");
+    expect(lines(c).at(-1)).toBe("फिर से ऑनलाइन");
+  });
+
+  it("every Sarvam line is read back, since Sarvam gives no confidence", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    await listen(c, "dictate", "सर्वम का उत्तर");
+    expect(spoken().at(-1)).toBe("पक्का नहीं सुना। आपने कहा: सर्वम का उत्तर। सही है?");
   });
 });

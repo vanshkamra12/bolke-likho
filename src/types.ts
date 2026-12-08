@@ -23,6 +23,7 @@ export interface ExamConfig {
   glossary: GlossaryTerm[];
   engine: EngineKind;
   voiceMode?: VoiceMode; // missing in saves from before 9 Dec: "self"
+  offlineHindi?: boolean; // the teacher installed Chrome's offline Hindi in Setup
 }
 
 /** A flagged (doubtful) word inside a segment. */

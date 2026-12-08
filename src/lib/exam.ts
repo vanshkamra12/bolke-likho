@@ -16,7 +16,16 @@ import {
 } from "./commands";
 import { findFlags } from "./flags";
 import { SAY } from "./phrases";
-import { Recorder, SarvamEngine, WebSpeechEngine, type Engine, type Heard } from "./speech";
+import {
+  ChromeEngine,
+  installLocalHindi,
+  localHindiStatus,
+  Recorder,
+  SarvamEngine,
+  type ChromeMode,
+  type Engine,
+  type Heard,
+} from "./speech";
 import { saveAudio, saveState } from "./storage";
 import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
 import {
@@ -44,8 +53,8 @@ type Pending =
   | ({ kind: "flag" } & FlagRef)
   | ({ kind: "flagRetry" } & FlagRef) // she said "no": the next Space hold re-says that word
   | { kind: "lowConfidence"; segId: string }
-  | { kind: "writeLine"; text: string; audio: Blob | null; confidence: number } // dictated only "लाइन 1"
-  | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number };
+  | { kind: "writeLine"; text: string; audio: Blob | null; confidence: number; engine: string } // dictated only "लाइन 1"
+  | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number; engine: string };
 
 export interface Snapshot {
   state: ExamState;
@@ -57,6 +66,8 @@ export interface Snapshot {
   waitingFor: string | null;
   /** What the recogniser heard when the app said "समझ नहीं आया", for the screen. */
   heardUnclear: string;
+  /** Chrome recognition mode for the badge; null with Sarvam. */
+  engineMode: ChromeMode | null;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -77,6 +88,10 @@ const COMMAND_QUIET_MS = 1200;
 const MAX_COMMAND_MS = 8000;
 /** The key pressed again this soon with nothing heard: she cancelled, so stay silent. */
 const QUICK_TAP_MS = 800;
+/** A listen with no text is retried with the other engine only up to this length: the clip is replayed in real time. */
+const RETRY_MAX_MS = 30_000;
+/** After a network error forced offline mode while the laptop still looks online, try online again after this long. */
+const ONLINE_PROBE_MS = 30_000;
 /** A key held (or stuck) this long after time-up is released so the exam still submits. */
 const TIME_UP_GRACE_MS = 15_000;
 /** Noise must stay high for this many one-second ticks, so a cough does not trigger it. */
@@ -97,6 +112,15 @@ const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStrin
 export class ExamController {
   private state: ExamState;
   private engine: Engine;
+  /** The Chrome engine (null with Sarvam): the app, not Chrome, picks online or offline. */
+  private chrome: ChromeEngine | null = null;
+  /** A mode change that waits for the listen in progress to finish. */
+  private pendingMode: { mode: ChromeMode; reason: string; announce: boolean } | null = null;
+  /** Offline mode was chosen after a network error, not because the laptop went offline. */
+  private offlineByError = false;
+  private modeSince = 0;
+  /** The engine that wrote the line being saved, for the teacher's log. */
+  private lineEngine = "";
   private recorder = new Recorder();
   private listeners = new Set<(s: Snapshot) => void>();
   private disposed = false;
@@ -136,7 +160,8 @@ export class ExamController {
     if (state.config.engine === "sarvam") {
       this.engine = new SarvamEngine(keyterms);
     } else {
-      const ws = new WebSpeechEngine();
+      const ws = new ChromeEngine();
+      this.chrome = ws;
       ws.onInterim = (t) => {
         this.interim = t;
         this.emit();
@@ -173,6 +198,7 @@ export class ExamController {
       needsResume: this.needsResume,
       waitingFor: this.pending ? this.pending.kind : null,
       heardUnclear: this.heardUnclear,
+      engineMode: this.chrome?.mode ?? null,
     };
   }
 
@@ -223,7 +249,7 @@ export class ExamController {
     void loadVoices(); // after a reload Setup never ran, so pick the Hindi voice here
     window.addEventListener("online", this.onNetwork);
     window.addEventListener("offline", this.onNetwork);
-    void this.logOnDeviceStatus();
+    void this.prepareOffline();
     try {
       await this.recorder.init();
     } catch (e) {
@@ -242,24 +268,83 @@ export class ExamController {
     this.say(SAY.greet(this.state.config.studentName));
   }
 
-  /** The laptop's network went up or down: note it in the teacher's log. */
-  private onNetwork = () => {
-    this.log("system", navigator.onLine ? "Laptop back online" : "Laptop went offline");
-    this.commit();
-  };
+  /** The laptop's network went up or down. */
+  private onNetwork = () => this.networkChanged(navigator.onLine);
 
-  /** For the log: is Chrome's on-device Hindi model installed for this site? */
-  private async logOnDeviceStatus() {
-    const R = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    if (this.state.config.engine !== "webspeech" || typeof R?.available !== "function") return;
-    try {
-      const status = await R.available({ langs: ["hi-IN"], processLocally: true });
-      if (this.disposed) return;
-      this.log("system", `Chrome on-device Hindi: ${status} (the app does not request on-device recognition)`);
-      this.commit();
-    } catch {
-      /* not supported in this Chrome */
+  /** Switch recognition with the network: offline mode when it goes, online when it is back. */
+  networkChanged(online: boolean) {
+    this.log("system", online ? "Laptop back online" : "Laptop went offline");
+    this.commit();
+    this.offlineByError = false;
+    this.requestMode(online ? "online" : "offline", online ? "laptop back online" : "laptop went offline", true);
+  }
+
+  /**
+   * Find out whether Chrome's offline Hindi can be used. Chrome hides the real
+   * status from a site until it calls install(), so when the teacher installed it
+   * in Setup, call install() again: it returns at once if the model is there.
+   * Runs from Start (a click) or the first key press after a reload.
+   */
+  private async prepareOffline() {
+    const c = this.chrome;
+    if (!c) return;
+    if (this.state.config.offlineHindi) await installLocalHindi();
+    c.localStatus = await localHindiStatus();
+    if (this.disposed) return;
+    this.log("system", `Chrome offline Hindi: ${c.localStatus}`);
+    this.commit();
+    if (typeof navigator !== "undefined" && navigator.onLine === false) this.requestMode("offline", "laptop offline at start", true);
+  }
+
+  /** Change mode now, or after the listen in progress. Offline needs the model. */
+  private requestMode(mode: ChromeMode, reason: string, announce: boolean) {
+    if (!this.chrome) return;
+    if (this.listening || this.busy) {
+      this.pendingMode = { mode, reason, announce };
+      return;
     }
+    this.applyMode(mode, reason, announce);
+  }
+
+  private applyMode(wanted: ChromeMode, reason: string, announce: boolean) {
+    const c = this.chrome;
+    if (!c) return;
+    const mode = wanted === "offline" && !c.localReady ? "online" : wanted;
+    c.setMode(mode); // always a fresh recogniser
+    this.modeSince = Date.now();
+    this.log("system", `Recognition: ${c.name} (${reason})`);
+    this.commit();
+    if (!announce) return;
+    if (wanted === "offline") this.say(mode === "offline" ? SAY.offlineMode : SAY.offlineNoModel);
+    else this.say(SAY.onlineMode);
+  }
+
+  /**
+   * A listen gave no text: replay her clip once into a fresh recogniser of the
+   * other engine. A network error means the internet has gone, so offline mode is
+   * used from now on.
+   */
+  private async retryOtherEngine(first: Heard, audio: Blob, heldMs: number): Promise<Heard> {
+    const c = this.chrome;
+    if (!c || first.error === "not-allowed" || heldMs > RETRY_MAX_MS) return first;
+    const used = c.mode;
+    const other: ChromeMode = used === "online" ? "offline" : "online";
+    if (other === "offline" && !c.localReady) return first;
+    if (other === "online" && typeof navigator !== "undefined" && navigator.onLine === false) return first;
+    if (first.error === "network" && used === "online") {
+      this.offlineByError = true;
+      this.applyMode("offline", "network error", true); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
+    } else {
+      this.say(SAY.retrying);
+    }
+    const second = await c.recogniseClip(audio, other);
+    this.log("system", `Retried with ${other === "offline" ? "Chrome on-device" : "Chrome online"}: ${second.text ? "heard text" : `no text (${second.error ?? "nothing heard"})`}`);
+    this.commit();
+    if (!second.text.trim()) return { ...first, error: first.error ?? second.error };
+    // The other engine works where this one did not: use it from now on.
+    if (c.mode !== other) this.applyMode(other, "retry worked", false);
+    this.lineEngine = this.engineLabel(other, true);
+    return second;
   }
 
   dispose() {
@@ -280,6 +365,8 @@ export class ExamController {
     unlockAudio();
     this.recorder.resume();
     this.emit();
+    // A key press counts as a gesture: unlock offline Hindi for this page again.
+    if (this.chrome && this.state.config.offlineHindi) void this.prepareOffline();
     if (this.state.status === "ready") return this.greet();
     // The resume message says the time left, so alerts already passed are not repeated.
     const sec = this.remainingSec();
@@ -331,6 +418,17 @@ export class ExamController {
     stopSpeaking();
     this.recorder.resume();
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
+    // Offline mode came from a network error while the laptop still looks online:
+    // after a while, try online again (a failure retries offline).
+    if (
+      this.offlineByError &&
+      this.chrome?.mode === "offline" &&
+      navigator.onLine !== false &&
+      Date.now() - this.modeSince > ONLINE_PROBE_MS
+    ) {
+      this.offlineByError = false;
+      this.applyMode("online", "trying online again", false);
+    }
     this.listening = kind;
     this.listeningSince = Date.now();
     this.deferred = [];
@@ -360,9 +458,11 @@ export class ExamController {
     tickStop();
     try {
       const audio = await this.recorder.stop();
-      const heard = await this.recognise(audio);
+      this.lineEngine = this.engineLabel(this.chrome?.mode, false);
+      let heard = await this.recognise(audio);
       this.interim = "";
       this.flushDeferred(); // the mic is fully closed now
+      if (!heard.text.trim() && audio && heldMs >= QUICK_TAP_MS) heard = await this.retryOtherEngine(heard, audio, heldMs);
       if (!heard.text.trim() && heldMs < QUICK_TAP_MS) return;
       if (kind === "command") await this.onCommand(heard);
       else await this.onDictation(heard, audio, heldMs);
@@ -375,6 +475,11 @@ export class ExamController {
       this.busy = false;
       this.interim = "";
       this.flushDeferred();
+      if (this.pendingMode) {
+        const p = this.pendingMode;
+        this.pendingMode = null;
+        this.applyMode(p.mode, p.reason, p.announce);
+      }
       this.emit();
       await this.afterHold();
     }
@@ -654,12 +759,12 @@ export class ExamController {
     // "हाँ" runs it; "नहीं" writes it as her answer after all.
     const cmd = looksLikeCommand(text);
     if (cmd) {
-      this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence };
+      this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence, engine: this.lineEngine };
       return this.say(SAY.wasItCommand);
     }
     // Only "लाइन 1": probably half of "लाइन 1 हटाओ". Write it only if she says so.
     if (bareLineNumber(text) !== null) {
-      this.pending = { kind: "writeLine", text, audio, confidence: heard.confidence };
+      this.pending = { kind: "writeLine", text, audio, confidence: heard.confidence, engine: this.lineEngine };
       return this.say(SAY.writeLineAsAnswer);
     }
     await this.acceptDictation(text, audio, heard.confidence);
@@ -678,7 +783,8 @@ export class ExamController {
     const words = applySpokenPunctuation(text);
     const seg = await this.addSegment(words, audio, confidence, false);
     this.say(SAY.written(seg.q));
-    if (confidence > 0 && confidence < LOW_CONFIDENCE) {
+    // Sarvam reports no confidence at all, so each of its lines is read back.
+    if (this.state.config.engine === "sarvam" || (confidence > 0 && confidence < LOW_CONFIDENCE)) {
       this.pending = { kind: "lowConfidence", segId: seg.id };
       return this.say(SAY.unsureHeard(wordsToText(words)));
     }
@@ -701,7 +807,7 @@ export class ExamController {
       createdAt: Date.now(),
       hasAudio: Boolean(audio),
       audioOnly,
-      engine: this.engineLabel(),
+      engine: this.lineEngine || this.engineLabel(this.chrome?.mode, false),
     };
     if (audio) await saveAudio(seg.id, audio);
     s.segments = [...s.segments, seg];
@@ -712,14 +818,14 @@ export class ExamController {
   }
 
   /**
-   * Which recogniser wrote a line, and whether the laptop was online then. Chrome
-   * does not report whether its own result came from Google's servers or the
-   * on-device model; a line written while offline can only have come from the device.
+   * Which recogniser wrote a line, and whether the laptop was online then. In
+   * online mode Chrome chooses between Google's servers and its on-device model
+   * and does not say which it used.
    */
-  private engineLabel(): string {
+  private engineLabel(mode: ChromeMode | undefined, retried: boolean): string {
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-    const engine = this.state.config.engine === "sarvam" ? "Sarvam (server)" : "Chrome speech";
-    return `${engine}, laptop ${offline ? "offline" : "online"}`;
+    const engine = !mode ? "Sarvam (server)" : mode === "offline" ? "Chrome on-device" : "Chrome online";
+    return `${engine}${retried ? " (retry)" : ""}, laptop ${offline ? "offline" : "online"}`;
   }
 
   // ---- doubtful words ---------------------------------------------------------
@@ -829,8 +935,10 @@ export class ExamController {
         return this.say(SAY.examContinues);
       case "wasCommand":
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
+        this.lineEngine = p.engine;
         return this.acceptDictation(p.text, p.audio, p.confidence);
       case "writeLine":
+        this.lineEngine = p.engine;
         if (yes) return this.acceptDictation(p.text, p.audio, p.confidence);
         this.log("command", `Not written: “${p.text}” (student said it was not her answer)`);
         return this.say(SAY.useEnterForCommands);

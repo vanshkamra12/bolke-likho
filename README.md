@@ -88,7 +88,7 @@ Any key press cuts off what the app is saying. The app never talks while the mic
 
 ### When things fail
 
-If the network drops, the recording is saved as `[ऑडियो n]` for the teacher to listen to. A blocked microphone gets "माइक बंद है, शिक्षक को बुलाइए।" (the mic is off, call the teacher). Everything is saved after each change; after a page reload, her first key press tells her where she is, and the timer has kept running. She hears warnings at 5 minutes and 1 minute, and the test submits itself at zero.
+If the internet drops and the teacher clicked **Install offline Hindi** in Setup, the app switches to Chrome's on-device Hindi model by itself and says "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"; a badge on the exam screen shows ऑफ़लाइन or ऑनलाइन, and it switches back when the internet returns. If a dictation or command comes back empty, her recording is replayed once into the other engine before giving up. If that fails too, or offline Hindi is not installed, the recording is saved as `[ऑडियो n]` for the teacher to listen to. How accurate the on-device model is compared with Google's online one has not been measured yet. A blocked microphone gets "माइक बंद है, शिक्षक को बुलाइए।" (the mic is off, call the teacher). Everything is saved after each change; after a page reload, her first key press tells her where she is, and the timer has kept running. She hears warnings at 5 minutes and 1 minute, and the test submits itself at zero.
 
 ### Low vision and screen readers
 
@@ -117,7 +117,7 @@ Node server (server/server.mjs, no dependencies)
 
 ## Optional: Sarvam speech engine
 
-Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `codemix` mode, with the teacher's key terms sent as `keyterms`). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so with this engine each dictation ends by itself after 28 seconds (her words are kept). We have not yet tried it with a live key.
+Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `verbatim` mode, word for word, with the teacher's key terms sent as `keyterms`; Sarvam gives no confidence, so every Sarvam line is read back for her to confirm). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so with this engine each dictation ends by itself after 28 seconds (her words are kept). We have not yet tried it with a live key.
 
 ## Tests
 

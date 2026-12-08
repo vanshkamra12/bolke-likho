@@ -27,11 +27,25 @@ os.makedirs(ART, exist_ok=True)
 FAKES = r"""
 window.__queue = []; window.__spoken = []; window.__speechError = null; window.__conf = 0.92; window.__live = 0;
 window.__rates = []; window.__cancels = 0;
+// On-device Hindi: Chrome reports "downloadable" to a site until it calls install().
+window.__localStatus = "downloadable"; window.__recModes = []; window.__recTracks = 0;
+window.__failNext = 0;        // the next N live listens fail with a network error
+window.__localBroken = false; // on-device mode fails with language-not-supported and never ends
 class FakeRecognition {
-  start() {
+  static async available() { return window.__localStatus; }
+  static async install() { window.__localStatus = "available"; return true; }
+  start(track) {
     this._on = true; window.__live++;
+    window.__recModes.push(this.processLocally ? "local" : "cloud");
+    if (track) window.__recTracks++;
+    if (this.processLocally && window.__localBroken) {
+      setTimeout(() => this.onerror && this.onerror({ error: "language-not-supported" }), 30);
+      return; // and no onend, ever
+    }
+    const failing = window.__failNext > 0;
     setTimeout(() => {
       this.onstart && this.onstart(); this.onaudiostart && this.onaudiostart();
+      if (failing) return;
       // Like Chrome, hear the words while listening (a final result after she pauses),
       // so a command can end by itself. stop() delivers the same words again.
       const text = window.__queue[0];
@@ -44,6 +58,12 @@ class FakeRecognition {
   _off() { if (this._on) { this._on = false; window.__live--; } }
   stop() {
     this._off();
+    if (this.processLocally && window.__localBroken) return; // never ends
+    if (window.__failNext > 0) {
+      window.__failNext--;
+      setTimeout(() => { this.onerror && this.onerror({ error: "network" }); this.onend && this.onend(); }, 40);
+      return;
+    }
     const text = window.__queue.shift() || "";
     setTimeout(() => {
       if (text) {
@@ -562,8 +582,8 @@ def main():
               qs == sorted(qs) and tags[:2] == ["Q1 · line 1", "Q1 · line 2"], tags)
         log = page.inner_text(".log")
         check("log names the recogniser and network for each line, and network changes",
-              "[Chrome speech, laptop online]" in log
-              and "बिना इंटरनेट लिखी लाइन (confidence 92%) [Chrome speech, laptop offline]" in log
+              "[Chrome online, laptop online]" in log
+              and "बिना इंटरनेट लिखी लाइन (confidence 92%) [Chrome online, laptop offline]" in log
               and "Laptop went offline" in log and "Laptop back online" in log,
               [l for l in log.splitlines() if "Laptop" in l or "offline" in l])
         check("log keeps what Chrome heard when not understood", "Not understood: “आज मौसम" in log)
@@ -627,6 +647,75 @@ def main():
         command_text = "तेज़ बोलो"
         give_command(command_text)
         check("speed is the screen reader's own setting", wait_live("स्क्रीन रीडर की सेटिंग"), live_text())
+        print("Offline and back online")
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        check("Setup: offline Hindi not yet set up on this site", "Not set up" in page.inner_text(".offline-status"))
+        page.click("text=Install offline Hindi")
+        page.wait_for_selector("text=Offline Hindi ready", timeout=5000)
+        check("Setup: Install offline Hindi makes it ready", page.is_disabled("text=Install offline Hindi"))
+        page.click("text=Start exam")
+        wait_spoken("नमस्ते सीमा")
+        command("परीक्षा शुरू करो", "प्रश्न 1।")
+
+        def badge():
+            return page.inner_text(".net-badge")
+
+        def last_mode():
+            return page.evaluate("window.__recModes[window.__recModes.length - 1]")
+
+        check("badge says online", badge() == "ऑनलाइन", badge())
+        reset_spoken()
+        ctx.set_offline(True)
+        check("going offline: told, in Hindi", wait_spoken("इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"), spoken())
+        check("badge says offline", badge() == "ऑफ़लाइन", badge())
+        dictate("ऑफ़लाइन लिखा पहला उत्तर", "प्रश्न 1 में लिख लिया")
+        check("offline dictation used on-device recognition", last_mode() == "local", last_mode())
+        command("प्रश्न दो पढ़ो", "प्रश्न 2।")
+        check("offline command used on-device recognition", last_mode() == "local", last_mode())
+
+        reset_spoken()
+        ctx.set_offline(False)
+        check("back online: told", wait_spoken("इंटरनेट वापस आ गया"), spoken())
+        check("badge says online again", badge() == "ऑनलाइन", badge())
+        dictate("ऑनलाइन लिखा दूसरा उत्तर", "प्रश्न 2 में लिख लिया")
+        check("online dictation used Chrome's default", last_mode() == "cloud", last_mode())
+
+        # A listen that fails with a network error while the laptop looks online:
+        # switch to on-device and replay her clip into a fresh recogniser there.
+        tracks = page.evaluate("window.__recTracks")
+        page.evaluate("window.__failNext = 1")
+        dictate("दोबारा कोशिश से लिखा उत्तर", "प्रश्न 2 में लिख लिया")
+        check("network error: switched to offline mode", "इंटरनेट गया, ऑफ़लाइन मोड" in spoken(), spoken())
+        check("network error: her clip was replayed on-device",
+              page.evaluate("window.__recTracks") == tracks + 1 and last_mode() == "local"
+              and "दोबारा कोशिश से लिखा" in page.inner_text(".answer"), page.inner_text(".answer"))
+
+        # On-device mode that fails and never sends "end" must not hang the exam.
+        page.evaluate("window.__localBroken = true")
+        reset_spoken()
+        ctx.set_offline(True)
+        wait_spoken("इंटरनेट गया, ऑफ़लाइन मोड")
+        reset_spoken()
+        speak_answer("यह कभी नहीं लिखा जाएगा", ms=1700)
+        check("broken on-device mode: no hang, her audio is kept", wait_spoken("आवाज़ सुरक्षित है, पर लिखी नहीं गई"), spoken())
+        page.evaluate("window.__queue = []; window.__localBroken = false")
+        reset_spoken()
+        ctx.set_offline(False)
+        check("back online after the failure: told", wait_spoken("इंटरनेट वापस आ गया"), spoken())
+        dictate("वापस आने के बाद का उत्तर", "प्रश्न 2 में लिख लिया")
+        check("dictation works after coming back", "वापस आने के बाद" in page.inner_text(".answer"))
+        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("हाँ जमा करो", "जमा हो गया")
+
+        page.click("text=Open answer script")
+        page.wait_for_selector("text=Answer script")
+        tags = page.locator(".segs .tag").all_inner_texts()
+        check("script marks the offline line", any("ऑफ़लाइन" in t for t in tags) and not all("ऑफ़लाइन" in t for t in tags), tags)
+        log = page.inner_text(".log")
+        check("log: engine switches and the retry",
+              "Recognition: Chrome on-device (laptop went offline)" in log and "Recognition: Chrome online (laptop back online)" in log
+              and "Retried with Chrome on-device: heard text" in log and "Chrome offline Hindi: available" in log, log[-900:])
         check("no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
 

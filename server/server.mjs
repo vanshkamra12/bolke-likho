@@ -14,7 +14,8 @@ import { fileURLToPath } from "node:url";
 const PORT = Number(process.env.PORT) || 3000;
 const SARVAM_API_KEY = (process.env.SARVAM_API_KEY || "").trim();
 const SARVAM_MODEL = process.env.SARVAM_MODEL || "saaras:v4";
-const SARVAM_MODE = process.env.SARVAM_MODE || "codemix";
+// verbatim: word for word, no normalisation; right for an exam script.
+const SARVAM_MODE = process.env.SARVAM_MODE || "verbatim";
 const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // one hold is a few hundred KB; this is generous
 const MIN_AUDIO_BYTES = 1000; // smaller than any real clip: a click, not speech

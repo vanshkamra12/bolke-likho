@@ -144,7 +144,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, engineMode } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -174,6 +174,11 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             <span lang="hi">{state.config.studentName}</span>
             <span className="exam-title">{state.config.testTitle}</span>
           </div>
+          {engineMode && (
+            <span className={`net-badge ${engineMode}`} lang="hi" title={engineMode === "offline" ? "Chrome on-device Hindi" : "Chrome online"}>
+              {engineMode === "offline" ? "ऑफ़लाइन" : "ऑनलाइन"}
+            </span>
+          )}
           <div className="timer-box" aria-hidden>
             <span className="timer-label" lang="hi">
               समय बचा

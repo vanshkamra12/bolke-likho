@@ -4,7 +4,8 @@
 export interface Heard {
   text: string;
   confidence: number; // 0 means "unknown" (Chrome often reports 0)
-  error?: "network" | "not-allowed" | "no-speech" | "other";
+  // "unavailable": the on-device model is not installed or cannot run.
+  error?: "network" | "not-allowed" | "no-speech" | "unavailable" | "other";
 }
 
 export interface Engine {
@@ -58,8 +59,53 @@ export function detectBrowser(): { name: string; supported: boolean } {
   return { name: "this browser", supported: false };
 }
 
+/** What Chrome says about its on-device Hindi model for this site. */
+export type LocalStatus = "available" | "downloadable" | "downloading" | "unavailable" | "unsupported";
+
+function recognitionClass(): any {
+  const w = window as any;
+  return w.SpeechRecognition || w.webkitSpeechRecognition;
+}
+
+/**
+ * Chrome's on-device Hindi model status. Chrome reports "downloadable" to a site
+ * until that site has called install(), even when the model is already there.
+ */
+export async function localHindiStatus(): Promise<LocalStatus> {
+  const R = recognitionClass();
+  if (typeof R?.available !== "function") return "unsupported";
+  try {
+    return (await R.available({ langs: ["hi-IN"], processLocally: true })) as LocalStatus;
+  } catch {
+    return "unsupported";
+  }
+}
+
+/**
+ * Install (or, if it is already there, just unlock for this site) Chrome's
+ * on-device Hindi model. Needs a user gesture (a click or key press) when a
+ * download has to start. Resolves true when it is ready.
+ */
+export async function installLocalHindi(): Promise<boolean> {
+  const R = recognitionClass();
+  if (typeof R?.install !== "function") return false;
+  try {
+    return Boolean(await R.install({ langs: ["hi-IN"], processLocally: true }));
+  } catch {
+    return false;
+  }
+}
+
 export class WebSpeechEngine implements Engine {
-  readonly name = "Chrome built-in (hi-IN)";
+  readonly name: string;
+  /** true: Chrome's on-device model only (processLocally); false: Chrome's default. */
+  readonly local: boolean;
+  constructor(opts: { local?: boolean } = {}) {
+    this.local = Boolean(opts.local);
+    this.name = this.local ? "Chrome on-device" : "Chrome online";
+  }
+  /** Replaying a recorded clip instead of the microphone (see recogniseClip). */
+  private track: MediaStreamTrack | undefined;
   private rec: SR | null = null;
   private holding = false;
   /** True between start() and onend of the current instance. */
@@ -80,6 +126,7 @@ export class WebSpeechEngine implements Engine {
     const w = window as any;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     const rec: SR = new Ctor();
+    if (this.local) rec.processLocally = true;
     rec.lang = "hi-IN";
     rec.continuous = true;
     rec.interimResults = true;
@@ -123,12 +170,21 @@ export class WebSpeechEngine implements Engine {
       const map: Record<string, Heard["error"]> = {
         network: "network",
         "not-allowed": "not-allowed",
-        "service-not-allowed": "not-allowed",
+        "service-not-allowed": this.local ? "unavailable" : "not-allowed",
+        "language-not-supported": "unavailable",
         "no-speech": undefined,
         aborted: undefined,
       };
       if (e.error === "no-speech" && !this.holding) this.error = "no-speech";
       else this.error = e.error in map ? map[e.error] : "other";
+      // A fatal error: do not wait for onend. Chrome's on-device mode can fail with
+      // language-not-supported and then never send it, which would leave this
+      // listen hanging.
+      if (this.error && this.error !== "no-speech") {
+        this.active = false;
+        this.commitSession();
+        this.ended?.();
+      }
     };
     rec.onend = () => {
       if (this.rec !== rec) return;
@@ -141,7 +197,8 @@ export class WebSpeechEngine implements Engine {
       if (this.holding && !this.error && this.restarts < MAX_RESTARTS) {
         this.restarts++;
         try {
-          rec.start();
+          if (this.track) rec.start(this.track);
+          else rec.start();
           this.active = true;
           return;
         } catch {
@@ -186,7 +243,8 @@ export class WebSpeechEngine implements Engine {
     }
   }
 
-  start(): Promise<void> {
+  start(track?: MediaStreamTrack): Promise<void> {
+    this.track = track;
     this.detach(); // a previous hold's instance may still be ending
     this.committed = [];
     this.committedConf = [];
@@ -220,7 +278,8 @@ export class WebSpeechEngine implements Engine {
       };
       setTimeout(finish, START_TIMEOUT_MS);
       try {
-        rec.start();
+        if (track) rec.start(track);
+        else rec.start();
         this.active = true;
       } catch {
         finish();
@@ -262,6 +321,96 @@ export class WebSpeechEngine implements Engine {
     this.holding = false;
     this.ended = null;
     this.detach();
+  }
+}
+
+/**
+ * Recognise a recorded clip with a fresh recogniser: the clip is played (silently,
+ * in real time) into Chrome as an audio track (Chrome 135+). Used to retry a
+ * listen that gave no text with the other engine.
+ */
+export async function recogniseClip(blob: Blob, local: boolean): Promise<Heard> {
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioContext();
+    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const dest = ctx.createMediaStreamDestination();
+    src.connect(dest);
+    const engine = new WebSpeechEngine({ local });
+    await engine.start(dest.stream.getAudioTracks()[0]);
+    const played = new Promise<void>((r) => {
+      src.onended = () => r();
+      setTimeout(r, buf.duration * 1000 + 1000);
+    });
+    src.start();
+    await played;
+    await new Promise((r) => setTimeout(r, 400)); // let the last words finalise
+    return await engine.stop();
+  } catch {
+    return { text: "", confidence: 0, error: "other" };
+  } finally {
+    void ctx?.close().catch(() => {});
+  }
+}
+
+export type ChromeMode = "online" | "offline";
+
+/**
+ * Chrome recognition with the mode chosen by the app, not by Chrome: "offline"
+ * forces the on-device model (processLocally); "online" is Chrome's default.
+ * Each switch builds a fresh recogniser.
+ */
+export class ChromeEngine implements Engine {
+  mode: ChromeMode = "online";
+  /** On-device Hindi status for this site; offline mode needs "available". */
+  localStatus: LocalStatus = "unsupported";
+  onInterim?: (text: string) => void;
+  onFinal?: () => void;
+  private inner: WebSpeechEngine;
+
+  constructor() {
+    this.inner = this.fresh("online");
+  }
+
+  get name() {
+    return this.inner.name;
+  }
+
+  get localReady() {
+    return this.localStatus === "available";
+  }
+
+  private fresh(mode: ChromeMode): WebSpeechEngine {
+    const e = new WebSpeechEngine({ local: mode === "offline" });
+    e.onInterim = (t) => this.onInterim?.(t);
+    e.onFinal = () => this.onFinal?.();
+    return e;
+  }
+
+  /** Use `mode` from the next listen on, with a fresh recogniser. */
+  setMode(mode: ChromeMode) {
+    this.inner.abort();
+    this.mode = mode;
+    this.inner = this.fresh(mode);
+  }
+
+  start() {
+    return this.inner.start();
+  }
+
+  stop() {
+    return this.inner.stop();
+  }
+
+  abort() {
+    this.inner.abort();
+  }
+
+  /** Retry a recorded clip with a fresh recogniser in `mode`. */
+  recogniseClip(blob: Blob, mode: ChromeMode): Promise<Heard> {
+    return recogniseClip(blob, mode === "offline");
   }
 }
 

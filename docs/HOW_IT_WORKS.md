@@ -31,7 +31,7 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **Tap to talk.** A key opens the mic, so she controls when it is on, commands stay apart from dictation without any guessing, and the app never hears its own voice: replies made while the mic is open wait until it closes. An always-listening mode would pick up room noise and the app's own speech. It used to be hold-to-talk with Space and Ctrl. We changed it because Ctrl is the screen readers' "stop speech" key, and holding a key through a long answer is tiring.
 
-**Web Speech as the default.** It is free, needs no key, works in Chrome and Edge, and handles Hindi with English words reasonably. That keeps the "one command, no keys" setup possible. The costs: it needs internet, Google processes the audio, and Google can change it at any time.
+**Web Speech as the default.** It is free, needs no key, works in Chrome and Edge, and handles Hindi with English words reasonably. That keeps the "one command, no keys" setup possible. The costs: online it sends audio to Google, and Google can change it at any time. Chrome also has an on-device Hindi model (installed once from Setup); the app uses it explicitly when the internet is gone.
 
 **A swappable engine.** Because of those costs, the controller talks only to the `Engine` interface. Sarvam is already wired in, and an offline model such as IndicConformer would be a third engine. The student's flow wouldn't change.
 
@@ -47,7 +47,7 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **How accurate is it?** It has not been measured with blind students yet; that is the first thing a pilot would measure. The app makes errors visible instead: doubtful words are asked about, numbers are read digit by digit, she can hear any line back, and the teacher has audio of every line.
 
-**Does it work offline?** No. Chrome's recogniser needs internet. An offline Hindi model would be added as another `Engine`, and formal exams need one.
+**Does it work offline?** In Chrome on a laptop, yes, once the teacher has clicked "Install offline Hindi" in Setup. The app chooses the engine itself (`ChromeEngine` in `speech.ts`). When the laptop goes offline, or an online listen fails with a network error, it builds a fresh recogniser with `processLocally = true`, Chrome's on-device model. When the internet returns it builds a fresh online one. A listen that returns no text is retried once by replaying her recorded clip into the other engine. We do this because, left to itself, Chrome sometimes used the on-device model offline and sometimes did not. The on-device model's accuracy against the online one has not been measured yet. Each line in the teacher's log names the engine that wrote it.
 
 **Can a student cheat with it?** The app adds nothing to her words, every edit is logged with a time, and the teacher has her audio. It does not lock down the laptop, so an invigilator is still needed, as with a human scribe.
 

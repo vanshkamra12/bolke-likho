@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { EngineKind, ExamConfig, VoiceMode } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
-import { detectBrowser, Recorder, WebSpeechEngine, webSpeechSupported } from "../lib/speech";
+import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
@@ -38,6 +38,17 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [baseline, setBaseline] = useState<number | undefined>();
   const [speechMsg, setSpeechMsg] = useState("");
   const [speechBusy, setSpeechBusy] = useState(false);
+  // Chrome's offline Hindi for this site: "downloadable" until install() has been called here.
+  const [offline, setOffline] = useState<LocalStatus | "installing" | "failed" | null>(null);
+  useEffect(() => {
+    void localHindiStatus().then(setOffline);
+  }, []);
+  const installOffline = async () => {
+    setOffline("installing");
+    const ok = await installLocalHindi(); // needs this click
+    const status = await localHindiStatus();
+    setOffline(ok || status === "available" ? status : "failed");
+  };
   // The speech test still running, if any. It is stopped when the exam starts, or
   // its recogniser (which restarts itself) would fight the exam's for the mic.
   const speechTestRef = useRef<WebSpeechEngine | null>(null);
@@ -90,7 +101,8 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const speechTest = async () => {
     unlockAudio();
     setSpeechBusy(true);
-    const eng = new WebSpeechEngine();
+    // With Wi-Fi off and offline Hindi installed, test the offline engine.
+    const eng = new WebSpeechEngine({ local: !navigator.onLine && offline === "available" });
     speechTestRef.current = eng;
     eng.onInterim = (t) => setSpeechMsg(`Hearing: ${t}`);
     setSpeechMsg("Starting…");
@@ -128,6 +140,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
         glossary: parseGlossary(glossary),
         engine,
         voiceMode,
+        offlineHindi: offline === "available",
       },
       baseline,
     );
@@ -242,6 +255,27 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                   </span>
                 </div>
               )}
+            </div>
+            <div className="test">
+              <button
+                type="button"
+                className="secondary"
+                onClick={installOffline}
+                disabled={offline === "installing" || offline === "unsupported" || offline === "available"}
+              >
+                Install offline Hindi (one time)
+              </button>
+              <span className="test-out offline-status" role="status">
+                {offline === "available"
+                  ? "Offline Hindi ready. If the internet drops, the app switches to it by itself. To check: turn Wi-Fi off and run the Speech test."
+                  : offline === "installing"
+                    ? "Installing… (about 60 MB the first time)"
+                    : offline === "unsupported"
+                      ? "This browser has no offline Hindi. Without internet, her audio is kept but not written."
+                      : offline === "failed"
+                        ? "Could not install offline Hindi. Check the internet connection and try again."
+                        : "Not set up on this site yet. Click once: if it is already on this computer this is instant; otherwise it downloads."}
+              </span>
             </div>
             <label className="engine">
               Speech engine

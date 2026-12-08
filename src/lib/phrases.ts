@@ -32,12 +32,18 @@ export const SAY = {
    * The reply when a hold gave no text, one per cause, so "इंटरनेट गया" is only
    * said when the internet really went. `kept`: her clip was saved as an audio-only line.
    */
-  hearingProblem(error: "network" | "not-allowed" | "no-speech" | "other" | undefined, kept: boolean): string {
+  hearingProblem(error: "network" | "not-allowed" | "no-speech" | "unavailable" | "other" | undefined, kept: boolean): string {
     if (error === "network") return kept ? SAY.audioKept : SAY.networkLost;
     if (error === "not-allowed") return kept ? SAY.audioKeptMicBlocked : SAY.micBlocked;
     if (kept) return SAY.audioKeptNotWritten;
-    return error === "other" ? SAY.recognitionFailed : SAY.nothingHeard;
+    return error === "other" || error === "unavailable" ? SAY.recognitionFailed : SAY.nothingHeard;
   },
+  // Online / offline recognition
+  offlineMode: "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।",
+  /** Offline, and Chrome's offline Hindi is not installed for this site. */
+  offlineNoModel: "इंटरनेट गया। आपकी आवाज़ सुरक्षित रखी जाएगी, शिक्षक को बताइए।",
+  onlineMode: "इंटरनेट वापस आ गया।",
+  retrying: "एक बार और कोशिश कर रहे हैं।",
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
   /** A dictation that was only "लाइन 1": half a command, or really her answer? */
