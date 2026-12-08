@@ -466,6 +466,10 @@ def main():
         command("नहीं", "आदेश के लिए एंटर दबाकर बोलिए")
         time.sleep(0.3)
         check("bare 'Line one' is not written on नहीं", page.inner_text(".answer") == before, page.inner_text(".answer"))
+        dictate("लाइन वन है", "क्या इसे उत्तर में लिखूँ")  # as Chrome really heard it, with a filler
+        command("नहीं", "आदेश के लिए एंटर दबाकर बोलिए")
+        time.sleep(0.3)
+        check("'लाइन वन है' is not written on नहीं", page.inner_text(".answer") == before, page.inner_text(".answer"))
 
         # A key term Chrome garbled on a real run is still offered for confirmation.
         dictate("पौधे क्लोरओपीहेन से भोजन बनाते हैं", "क्या आपका मतलब क्लोरोफिल है")

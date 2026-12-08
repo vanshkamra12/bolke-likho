@@ -225,6 +225,12 @@ describe("half commands and number words", () => {
     expect(bareLineNumber("लाइन 1")).toBe(1);
     expect(bareLineNumber("लाइन नंबर तीन")).toBe(3);
     expect(bareLineNumber("line 2.")).toBe(2);
+    expect(bareLineNumber("लाइन वन है")).toBe(1); // heard on a real run for "लाइन 1"
+    expect(bareLineNumber("लाइन दो हैं")).toBe(2);
+    expect(bareLineNumber("line 3 जी")).toBe(3);
+    expect(bareLineNumber("लाइन 1 हो ना")).toBe(1);
+    expect(bareLineNumber("लाइन है")).toBeNull();
+    expect(bareLineNumber("लाइन वन बहुत लंबी है")).toBeNull();
     expect(bareLineNumber("Line one attack")).toBeNull();
     expect(bareLineNumber("पहली लाइन")).toBeNull();
     expect(bareLineNumber("लाइन लंबी है")).toBeNull();

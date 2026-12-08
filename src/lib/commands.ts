@@ -156,15 +156,19 @@ export function looksLikeCommand(text: string): CommandMatch | null {
 }
 
 const NUMBER_FILLERS = new Set(["नंबर", "number", "no"].map(normalizeForMatch));
+/** Little words Chrome adds after the number ("लाइन वन है"). */
+const TRAILING_FILLERS = new Set(["है", "हैं", "हो", "ना", "जी"].map(normalizeForMatch));
 
 /**
- * A dictation that is only "लाइन 1" / "line one" and nothing else: Chrome often
- * keeps just that much of "लाइन 1 हटाओ". Returns the number, or null.
+ * A dictation that is only "लाइन 1" / "line one", perhaps with a trailing filler
+ * ("लाइन वन है"): Chrome often keeps just that much of "लाइन 1 हटाओ".
+ * Returns the number, or null.
  */
 export function bareLineNumber(text: string): number | null {
   const tokens = normalizeForMatch(text)
     .split(" ")
     .filter((t) => t && !NUMBER_FILLERS.has(t));
+  while (tokens.length > 2 && TRAILING_FILLERS.has(tokens[tokens.length - 1])) tokens.pop();
   if (tokens.length !== 2 || !LINE_WORDS.has(tokens[0])) return null;
   return parseNumberToken(tokens[1]);
 }
