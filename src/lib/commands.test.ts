@@ -189,6 +189,23 @@ describe("doubtful words", () => {
     expect(parseQuestions("प्रश्न 1 पानी के दो उपयोग लिखिए प्रश्न 2 हवा क्या है").length).toBe(2);
   });
 
+  it("strips a question's own label after its number (no 'प्रश्न 1। प्रश्न 1: …')", () => {
+    expect(parseQuestions("1. प्रश्न 1: आपका नाम क्या है?")).toEqual([{ n: 1, text: "आपका नाम क्या है?" }]); // the hand-check case
+    expect(parseQuestions("1. प्रश्न 1: आपका नाम क्या है? 2. प्रश्न 2: आप कहाँ रहते हैं?").map((q) => q.text)).toEqual([
+      "आपका नाम क्या है?",
+      "आप कहाँ रहते हैं?",
+    ]);
+    expect(parseQuestions("प्रश्न 1. पहला\nसवाल दो: दूसरा\nप्रश्न संख्या 3 तीसरा\nQ4. चौथा").map((q) => q.text)).toEqual([
+      "पहला",
+      "दूसरा",
+      "तीसरा",
+      "चौथा",
+    ]);
+    // Not a label: a question that just starts with the word प्रश्न keeps its words.
+    expect(parseQuestions("प्रश्न पूछने का सही तरीका क्या है?").map((q) => q.text)).toEqual(["प्रश्न पूछने का सही तरीका क्या है?"]);
+    expect(parseQuestions("पहला सवाल\nप्रश्न दो कारणों पर है").map((q) => q.text)).toEqual(["पहला सवाल", "कारणों पर है"]); // "दो" = its own number 2
+  });
+
   it("a number inside a question never splits it; one marker alone changes nothing", () => {
     // "दो" (two) and "2." are not markers unless they come in order after a question word.
     expect(parseQuestions("प्रश्न एक विद्रोह के दो कारण लिखिए और 2 उदाहरण दीजिए। प्रश्न दो भारत की राजधानी क्या है?")).toEqual([

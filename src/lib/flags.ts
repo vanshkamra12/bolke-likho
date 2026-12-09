@@ -149,6 +149,30 @@ function questionMarkers(tokens: string[], lineStarts: Set<number>): { start: nu
 }
 
 /**
+ * A question's own label at its start, as Flow often types it after the number:
+ * "1. प्रश्न 1: …" -> "…". Strips "प्रश्न 1:", "प्रश्न 1.", "सवाल दो:", "प्रश्न संख्या 3",
+ * "Q4." (digits always; a number word only with punctuation after it or when it
+ * is this question's own number, so a question that merely starts with "प्रश्न"
+ * keeps its words).
+ */
+function stripQuestionLabel(text: string, n: number): string {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const rest = (from: number) => tokens.slice(from).join(" ").replace(/^[\s:.\-।)]+/, "").trim();
+  if (!tokens.length) return text;
+  if (/^(?:q|प्रश्न|प्र|सवाल)\.?\d{1,2}[.):।-]*$/i.test(asciiDigits(tokens[0]))) return rest(1) || text;
+  if (!QUESTION_WORDS.has(normalizeForMatch(tokens[0])) || tokens.length < 2) return text;
+  let j = 1;
+  if (normalizeForMatch(tokens[j]) === normalizeForMatch("संख्या") || /^(no|number|नंबर)\.?$/i.test(tokens[j])) j++;
+  const raw = tokens[j];
+  if (!raw) return text;
+  const punct = /[.):।,-]+$/.test(raw);
+  const num = parseNumberToken(raw.replace(/[.):।,-]+$/, ""));
+  const digits = /^\d/.test(asciiDigits(raw));
+  if (num === null || !(digits || punct || num === n)) return text;
+  return rest(j + 1) || text;
+}
+
+/**
  * Parse the question paper. Usually one question per line, optional leading
  * number; a line that is only a number ("4.") is dropped. A paper dictated as one
  * paragraph (Wispr Flow, or "Light" cleanup merging lines) is split at its
@@ -169,11 +193,11 @@ export function parseQuestions(text: string): Question[] {
       .map((m, k) => tokens.slice(m.end, k + 1 < markers.length ? markers[k + 1].start : tokens.length).join(" "))
       .map((q) => q.replace(/^[\s:.\-।)]+/, "").trim())
       .filter(Boolean)
-      .map((q, i) => ({ n: i + 1, text: q }));
+      .map((q, i) => ({ n: i + 1, text: stripQuestionLabel(q, i + 1) }));
   }
   return text
     .split("\n")
     .map((l) => l.trim().replace(/^(\d+|[०-९]+)\s*([.)\-:]\s*|$)/, "").trim())
     .filter(Boolean)
-    .map((text, i) => ({ n: i + 1, text }));
+    .map((text, i) => ({ n: i + 1, text: stripQuestionLabel(text, i + 1) }));
 }
