@@ -189,6 +189,13 @@ describe("doubtful words", () => {
     expect(parseQuestions("प्रश्न 1 पानी के दो उपयोग लिखिए प्रश्न 2 हवा क्या है").length).toBe(2);
   });
 
+  it("accepts a pasted paper: Windows line endings, tabs, blank lines, extra spaces", () => {
+    const lines = ["प्रकाश संश्लेषण क्या है?", "1857 के विद्रोह के दो कारण लिखिए।", "GDP से आप क्या समझते हैं?"];
+    expect(parseQuestions(lines.join("\r\n")).map((q) => q.text)).toEqual(lines); // pasted from Windows
+    expect(parseQuestions(`\r\n  1.\t${lines[0]}  \r\n\r\n2)  ${lines[1]}\r\n\t3. ${lines[2]}\r\n`).map((q) => q.text)).toEqual(lines);
+    expect(parseQuestions(`प्रश्न 1. ${lines[0]}  प्रश्न 2. ${lines[1]}\r\nप्रश्न 3. ${lines[2]}`).map((q) => q.text)).toEqual(lines); // one paragraph
+  });
+
   it("strips a question's own label after its number (no 'प्रश्न 1। प्रश्न 1: …')", () => {
     expect(parseQuestions("1. प्रश्न 1: आपका नाम क्या है?")).toEqual([{ n: 1, text: "आपका नाम क्या है?" }]); // the hand-check case
     expect(parseQuestions("1. प्रश्न 1: आपका नाम क्या है? 2. प्रश्न 2: आप कहाँ रहते हैं?").map((q) => q.text)).toEqual([

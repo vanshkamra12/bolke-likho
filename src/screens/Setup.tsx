@@ -348,6 +348,9 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 )}
               </p>
             </div>
+            <p className="hint keep-open">
+              Keep this tab open during the exam. Opening the page needs internet; the exam itself runs offline once offline Hindi is enabled.
+            </p>
             {engine === "webspeech" && offline !== "available" && (
               <p className="start-warn" role="note">
                 Without offline Hindi, answers need internet; if it drops, audio is kept and written later.

@@ -193,7 +193,7 @@ def main():
         if CHROME:
             launch["executable_path"] = CHROME
         browser = p.chromium.launch(**launch)
-        ctx = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone"])
+        ctx = browser.new_context(viewport={"width": 1280, "height": 860}, permissions=["microphone", "clipboard-read", "clipboard-write"])
         ctx.add_init_script(FAKES)
         page = ctx.new_page()
         errors = []
@@ -282,6 +282,21 @@ def main():
         check("Setup: clicking the label text selects its radio", page.is_checked("input[value=screenreader]"))
         page.click(".voice-mode >> text=the app speaks in this computer")
         check("Setup: …and back", page.is_checked("input[value=self]"))
+        check("Setup: 'keep this tab open' line under Start",
+              "Keep this tab open during the exam. Opening the page needs internet; the exam itself runs offline once offline Hindi is enabled."
+              in page.inner_text(".setup"))
+        # A plain-text paper pasted from the clipboard (Ctrl/Cmd+V): one question per line, or one paragraph.
+        def paste_paper(text):
+            page.evaluate("t => navigator.clipboard.writeText(t)", text)
+            page.click("#paper")
+            page.keyboard.press("ControlOrMeta+a")
+            page.keyboard.press("ControlOrMeta+v")
+            time.sleep(0.2)
+            return page.inner_text(".count")
+        got = paste_paper("पहला प्रश्न क्या है?\r\nदूसरा प्रश्न क्या है?\r\nतीसरा प्रश्न क्या है?")
+        check("Setup: pasted paper, one question per line -> 3 questions", got == "3 questions found", got)
+        got = paste_paper("1. पहला प्रश्न क्या है? 2. दूसरा प्रश्न क्या है? 3. तीसरा प्रश्न क्या है? 4. चौथा प्रश्न क्या है?")
+        check("Setup: pasted paper, one paragraph -> 4 questions", got == "4 questions found", got)
         # The paper dictated as one paragraph (Wispr Flow): split into questions. The whole
         # exam below runs on this paper.
         check("Setup tip: write the paper by voice with Wispr Flow", "Write the paper by voice with Wispr Flow" in page.inner_text(".setup"))

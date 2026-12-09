@@ -122,6 +122,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .bench-list li > span:first-child { flex: 1; }
 .bench table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: 14px; }
 .bench th, .bench td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
+.keep-open { margin: 12px 0 0; }
 .start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid #b26a00; background: #fff6e5; color: #5c3800; font-size: 15px; }
 .offline-status.ok { color: var(--ok); font-weight: 600; }
 .voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
