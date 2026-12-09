@@ -271,6 +271,17 @@ def main():
         check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
         check("key-terms hint warns against answer keywords", "not answer keywords" in page.inner_text(".setup"))
+        # "How the student hears the app": each radio sits to the left of its text, and the text selects it.
+        geo = page.evaluate("""() => [...document.querySelectorAll('.voice-mode label')].map((l) => {
+            const r = l.querySelector('input').getBoundingClientRect(), t = l.querySelector('span').getBoundingClientRect();
+            return { radioRight: r.right, textLeft: t.left, radioTop: r.top, textTop: t.top, radioWidth: r.width };
+        })""")
+        check("Setup: each voice-mode radio is inline, left of its label",
+              len(geo) == 2 and all(g["radioRight"] <= g["textLeft"] and abs(g["radioTop"] - g["textTop"]) < 12 and g["radioWidth"] < 40 for g in geo), geo)
+        page.click(".voice-mode >> text=replies go to her screen reader")
+        check("Setup: clicking the label text selects its radio", page.is_checked("input[value=screenreader]"))
+        page.click(".voice-mode >> text=the app speaks in this computer")
+        check("Setup: …and back", page.is_checked("input[value=self]"))
         # The paper dictated as one paragraph (Wispr Flow): split into questions. The whole
         # exam below runs on this paper.
         check("Setup tip: write the paper by voice with Wispr Flow", "Write the paper by voice with Wispr Flow" in page.inner_text(".setup"))

@@ -126,8 +126,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .offline-status.ok { color: var(--ok); font-weight: 600; }
 .voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
 .voice-mode legend { font-weight: 600; margin-bottom: 4px; }
-.voice-mode label { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
-.voice-mode input { margin-top: 4px; }
+/* Radio to the left of its text; the global label (column) and input (full width) rules would stack them. */
+.voice-mode label { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; line-height: 1.45; font-weight: 400; cursor: pointer; }
+.voice-mode input[type="radio"] { width: auto; flex: none; margin: 4px 0 0; padding: 0; cursor: pointer; }
 
 .start { border-color: var(--line-strong); }
 .start-row { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
