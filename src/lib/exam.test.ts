@@ -841,7 +841,12 @@ describe("X को Y से बदलो", () => {
     await listen(c, "command", "हाँ");
     expect(lines(c)[0]).toBe("पौधे सूरज की रोशनी से खाना बनाते हैं");
     expect(spoken().at(-1)).toBe("बदल दिया: खाना।");
-    expect(c.snapshot().state.log.at(-1)?.detail).toBe("Replaced “भोजन” with “खाना” in Q1 line 1 (student command, confirmed)");
+    expect(c.snapshot().state.log.at(-1)?.detail).toBe(
+      "Replaced “भोजन” with “खाना” in Q1 line 1 (student command, confirmed). Before: “पौधे सूरज की रोशनी से भोजन बनाते हैं”",
+    );
+    const seg = c.snapshot().state.segments[0];
+    expect(seg.recognised).toBe("पौधे सूरज की रोशनी से भोजन बनाते हैं");
+    expect(seg.edits?.map((e) => [e.from, e.to])).toEqual([["भोजन", "खाना"]]);
   });
 
   it("नहीं leaves the answer as it was", async () => {
@@ -890,6 +895,17 @@ describe("X को Y से बदलो", () => {
     await listen(c, "command", "हाथी को घोड़े से बाद");
     await listen(c, "command", "हाँ");
     expect(spoken().at(-1)).toBe("“हाथी” इस उत्तर में नहीं मिला।"); // not "समझ नहीं आया"
+  });
+
+  it("a doubtful word she re-says is a voice edit too: recorded with the text as first recognised", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "यह 1875 में हुआ"); // 1875 is doubtful
+    await listen(c, "command", "नहीं");
+    await listen(c, "dictate", "1857");
+    const seg = c.snapshot().state.segments[0];
+    expect(seg.words.join(" ")).toBe("यह 1857 में हुआ");
+    expect(seg.recognised).toBe("यह 1875 में हुआ");
+    expect(seg.edits?.map((e) => [e.from, e.to])).toEqual([["1875", "1857"]]);
   });
 
   it("not in the answer: says so and changes nothing", async () => {

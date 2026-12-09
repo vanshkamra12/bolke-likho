@@ -1085,10 +1085,13 @@ export class ExamController {
     const still = seg?.words.slice(hit.index, hit.index + hit.len).map((w) => normalizeForMatch(bareWord(w)));
     if (!seg || seg.deleted || !still || still.join(" ") !== want.join(" ")) return this.say(SAY.replaceNotFound(x));
     const label = this.lineLabel(seg);
+    const before = wordsToText(seg.words);
+    const asWritten = seg.words.slice(hit.index, hit.index + hit.len).map(bareWord).join(" ");
     const changed = replacePhrase(seg, hit.index, hit.len, y.split(/\s+/));
+    this.noteEdit(seg, asWritten, y);
     seg.words = changed.words;
     seg.flags = changed.flags;
-    this.log("edit", `Replaced “${x}” with “${y}” in ${label} (student command, confirmed)`);
+    this.log("edit", `Replaced “${asWritten}” with “${y}” in ${label} (student command, confirmed). Before: “${before}”`);
     this.commit();
     this.say(SAY.replaced(y));
   }
@@ -1295,7 +1298,14 @@ export class ExamController {
     this.say(SAY.wordUnsure(hasDigit(flag.word) ? digitsToHindiWords(flag.word) : flag.word), rate);
   }
 
+  /** A change she made herself by voice: keep the recognised text and the change. */
+  private noteEdit(seg: Segment, from: string, to: string) {
+    seg.recognised ??= wordsToText(seg.words);
+    seg.edits = [...(seg.edits ?? []), { from, to, t: Date.now() }];
+  }
+
   private fixWord(seg: Segment, flag: Flag, replacement: string, reason: string) {
+    this.noteEdit(seg, flag.word, replacement);
     seg.words = replaceWord(seg.words, flag.index, replacement);
     this.log("edit", `Word '${flag.word}' changed to '${replacement}' in ${this.lineLabel(seg)} (${reason})`);
     flag.status = "fixed";

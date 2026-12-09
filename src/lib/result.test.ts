@@ -71,6 +71,21 @@ describe("result file", () => {
     expect(r.filename).toBe(`BolKe-Likho-सीमा-b-2023-11-14-${r.code}.html`);
   });
 
+  it("marks lines she changed by voice, with the text as first recognised; the code covers the changes", async () => {
+    const e = exam();
+    e.segments[0].recognised = "पौधे क्लोरोफ़ील की मदद से भजन बनाते हैं।";
+    e.segments[0].edits = [
+      { from: "क्लोरोफ़ील", to: "क्लोरोफिल", t: 1 },
+      { from: "भजन", to: "भोजन", t: 2 },
+    ];
+    const r = await buildResult(e, load);
+    expect(r.html).toContain("उसकी आवाज़ से बदला गया: क्लोरोफ़ील → क्लोरोफिल, भजन → भोजन");
+    expect(r.html).toContain("as first recognised: पौधे क्लोरोफ़ील की मदद से भजन बनाते हैं।");
+    expect(r.html).toContain("except where she changed it herself by voice");
+    expect(r.html).not.toContain("each line is exactly what the speech recogniser returned");
+    expect(r.code).not.toBe((await buildResult(exam(), load)).code);
+  });
+
   it("the code is the SHA-256 of the record embedded in the file, so anyone can recompute it", async () => {
     const r = await buildResult(exam(), load);
     const embedded = r.html.match(/<script type="application\/json" id="bolke-record">(.*?)<\/script>/s)![1];

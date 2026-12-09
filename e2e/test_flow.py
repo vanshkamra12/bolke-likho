@@ -707,7 +707,7 @@ def main():
         tags = page.locator(".segs .tag").all_inner_texts()
         qs = [int(re.match(r"Q(\d+)", t).group(1)) for t in tags]
         check("teacher audio list in question order, numbered by line",
-              qs == sorted(qs) and tags[:2] == ["Q1 · line 1", "Q1 · line 2"], tags)
+              qs == sorted(qs) and [" · ".join(t.split(" · ")[:2]) for t in tags[:2]] == ["Q1 · line 1", "Q1 · line 2"], tags)
         log = page.inner_text(".log")
         check("log names the recogniser and network for each line, and network changes",
               "[Chrome online, laptop online]" in log
@@ -717,6 +717,10 @@ def main():
               [l for l in log.splitlines() if "Laptop" in l or "offline" in l])
         check("log keeps what Chrome heard when not understood", "Not understood: “आज मौसम" in log)
         check("log records the replace", "Replaced “भोजन” with “खाना” in Q1 line 1 (student command, confirmed)" in log, log[-600:])
+        tags_all = " | ".join(page.locator(".segs .tag").all_inner_texts())
+        check("script marks the line she changed by voice", "उसकी आवाज़ से बदला गया:" in tags_all and "भोजन → खाना" in tags_all, tags_all[:400])
+        check("script note no longer claims every line is exactly as recognised",
+              "except changes she made herself by voice" in page.inner_text(".paper .note"))
         check("log records edits",
               "changed to 'क्लोरोफिल'" in log and "(student confirmed)" in log and "(student re-said it)" in log, log[-600:])
         check("log is in plain words for the teacher",
@@ -867,9 +871,13 @@ def main():
         rpath = os.path.join(ART, "result-offline.html")
         dl.value.save_as(rpath)
         rhtml = open(rpath, encoding="utf-8").read()
-        m = re.search(r'<span class="text" lang="hi">ऑफ़लाइन लिखा नया उत्तर</span>(.{0,200})', rhtml, re.S)
+        m = re.search(r'<span class="text" lang="hi">ऑफ़लाइन लिखा नया उत्तर</span>(.{0,400000}?)</li>', rhtml, re.S)
         check("offline line edited by voice keeps its audio player in the result file",
               m is not None and m.group(1).startswith("<audio "), m.group(1)[:120] if m else "line not found")
+        line_html = m.group(1) if m else ""
+        check("result file marks the voice edit on that line and keeps the recognised text",
+              "उसकी आवाज़ से बदला गया: दूसरा → नया" in line_html and "as first recognised: ऑफ़लाइन लिखा दूसरा उत्तर" in line_html,
+              re.sub(r"base64,[^\"]+", "base64,…", line_html)[:300])
         log = page.inner_text(".log")
         check("log: engine switches and the retry",
               "Recognition: Chrome on-device (on-device Hindi: used for the whole exam)" in log

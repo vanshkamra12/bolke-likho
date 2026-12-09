@@ -2,7 +2,7 @@
 // and a timestamped log so any doubtful line can be checked against her voice.
 import { useEffect, useState } from "react";
 import type { ExamState } from "../types";
-import { audioList, buildResult, scriptText } from "../lib/result";
+import { audioList, buildResult, editNote, scriptText } from "../lib/result";
 import { loadAudio } from "../lib/storage";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
@@ -102,8 +102,9 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
         </table>
 
         <p className="note" lang="en">
-          Text is exactly as recognised from the student's voice; no words were added or rephrased by software. Words marked [?] were not confirmed by the
-          student — check them against the audio. Unconfirmed words: {openFlags}.
+          Text is as recognised from the student&apos;s voice, except changes she made herself by voice (marked &ldquo;उसकी आवाज़ से बदला गया&rdquo; in the
+          teacher check below, with the text as first recognised in the log); no words were added or rephrased by software. Words marked [?] were not
+          confirmed by the student — check them against the audio. Unconfirmed words: {openFlags}.
         </p>
 
         {config.questions.map((q) => {
@@ -176,6 +177,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
                 Q{s.q} · line {line}
                 {s.engine?.startsWith("Chrome on-device") && <span lang="hi"> · ऑफ़लाइन</span>}
                 {s.writtenLater && <span lang="hi"> · बाद में लिखा गया</span>}
+                {editNote(s) && <span lang="hi"> · {editNote(s)}</span>}
               </span>
               <span className="seg-text" lang="hi">
                 {scriptText(s)}

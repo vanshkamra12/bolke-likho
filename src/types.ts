@@ -45,6 +45,8 @@ export interface Segment {
   audioOnly?: boolean; // recognition failed; only the audio clip exists
   engine?: string; // which recogniser wrote it, and whether the laptop was online
   writtenLater?: boolean; // kept as [ऑडियो n] offline, written from its audio once back online
+  recognised?: string; // the text as the recogniser first wrote it (kept once she changes the line)
+  edits?: { from: string; to: string; t: number }[]; // changes she made herself, by voice
   deleted?: boolean; // soft delete so "वापस लाओ" can restore it
 }
 

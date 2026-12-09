@@ -18,6 +18,12 @@ export function audioList(live: Segment[]): { seg: Segment; line: number }[] {
   });
 }
 
+/** "उसकी आवाज़ से बदला गया: भोजन → खाने" for a line she changed herself by voice. */
+export function editNote(seg: Segment): string | null {
+  if (!seg.edits?.length) return null;
+  return `उसकी आवाज़ से बदला गया: ${seg.edits.map((e) => `${e.from} → ${e.to}`).join(", ")}`;
+}
+
 /** Her words as printed: unconfirmed doubtful words marked [?]. */
 export function scriptText(seg: Segment): string {
   const open = new Set(seg.flags.filter((f) => f.status === "open" || f.status === "unresolved").map((f) => f.index));
@@ -85,6 +91,8 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
       audioOnly: Boolean(seg.audioOnly),
       writtenLater: Boolean(seg.writtenLater),
       engine: seg.engine ?? "",
+      recognised: seg.recognised ?? null,
+      edits: (seg.edits ?? []).map((e) => ({ from: e.from, to: e.to, t: e.t })),
       doubtful: seg.flags.map((f) => ({ word: f.word, suggestion: f.suggestion ?? null, status: f.status })),
       audioSha256: clips.get(seg.id)?.sha256 ?? null,
     })),
@@ -105,7 +113,11 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
                 ? `<audio id="${id}" controls preload="none" src="data:${esc(clip.type)};base64,${base64(clip.bytes)}"></audio>` +
                   `<a class="dl" href="#" data-audio="${id}" download="${esc(config.studentName)}-Q${seg.q}-line${line}.webm">Save clip</a>`
                 : `<span class="muted no-audio">${seg.hasAudio ? "audio missing from this laptop's storage" : "no audio was recorded for this line"}</span>`;
-              return `<li><span class="tag">Q${seg.q} · line ${line}</span><span class="text" lang="hi">${esc(scriptText(seg))}</span>${audio}</li>`;
+              const note = editNote(seg);
+              const edited = note
+                ? `<span class="edited" lang="hi">${esc(note)}</span><span class="muted recognised" lang="hi">पहचाना गया था · as first recognised: ${esc(seg.recognised ?? "")}</span>`
+                : "";
+              return `<li><span class="tag">Q${seg.q} · line ${line}</span><span class="text" lang="hi">${esc(scriptText(seg))}</span>${audio}${edited}</li>`;
             })
             .join("")
         : `<li class="muted" lang="hi">उत्तर नहीं दिया · not answered</li>`;
@@ -116,7 +128,7 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
   const engines = live
     .map(
       ({ seg, line }) =>
-        `<tr><td>Q${seg.q} · line ${line}</td><td>${esc(seg.engine ?? "not recorded")}</td><td>${seg.writtenLater ? "yes, from its audio after the internet returned" : "no"}</td><td>${seg.audioOnly ? "audio only (no text)" : "text"}</td></tr>`,
+        `<tr><td>Q${seg.q} · line ${line}</td><td>${esc(seg.engine ?? "not recorded")}</td><td>${seg.writtenLater ? "yes, from its audio after the internet returned" : "no"}</td><td lang="hi">${esc(editNote(seg) ?? "no")}</td><td>${seg.audioOnly ? "audio only (no text)" : "text"}</td></tr>`,
     )
     .join("");
   const doubtful = live.flatMap(({ seg, line }) =>
@@ -139,7 +151,7 @@ h1{margin:0 0 4px}h2{font-size:19px;margin:28px 0 8px}h3{margin:28px 0 8px}
 .code{font:700 28px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.12em;border:2px solid #1c1b19;display:inline-block;padding:6px 14px;margin:8px 0}
 .meta td,.meta th{padding:2px 12px 2px 0;text-align:left}
 .lines{list-style:none;padding:0}.lines li{border-top:1px solid #ddd;padding:10px 0;display:grid;gap:6px}
-.tag{font-size:13px;color:#555}.text{font-size:19px;white-space:pre-wrap}.muted{color:#777}
+.tag{font-size:13px;color:#555}.edited{font-size:14px;color:#8a4b00}.recognised{font-size:13px}.text{font-size:19px;white-space:pre-wrap}.muted{color:#777}
 audio{width:100%;max-width:520px}.dl{font-size:13px}
 table.t{border-collapse:collapse;width:100%;font-size:14px}table.t td,table.t th{border:1px solid #ddd;padding:4px 8px;text-align:left;vertical-align:top}
 .how{background:#f5f3ee;padding:12px 18px;border-radius:6px}
@@ -154,13 +166,13 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}table.t td,table.t th
 ${answered}
 <section class="how"><h2>How this answer was produced</h2>
 <ul>
-<li>She dictated by voice; each line is exactly what the speech recogniser returned. No AI rewrote, completed or corrected her answer. The only automatic change is spoken punctuation ("पूर्ण विराम" → "।").</li>
-<li>A word changed only when she confirmed it (doubtful words, "X को Y से बदलो"); every such edit is in the log below.</li>
+<li>She dictated by voice. Each line is what the speech recogniser returned, except where she changed it herself by voice: those lines are marked "उसकी आवाज़ से बदला गया" with each change, the text as first recognised is shown with them, and every change is in the log. No AI rewrote, completed or corrected her answer; the only automatic change is spoken punctuation ("पूर्ण विराम" → "।").</li>
+<li>A word changed only when she confirmed it: a doubtful word she corrected, or her own "X को Y से बदलो" command.</li>
 <li>Words marked [?] were never confirmed by her: check them against the audio.</li>
 <li>The result code is the first 8 characters of a SHA-256 of the answers, the log and each audio clip (recorded below in this file). If any of them changes, the code changes. It shows whether this file matches the one submitted; it does not show who made a change.</li>
 </ul>
 <h3>Engine per line</h3>
-<table class="t"><thead><tr><th>Line</th><th>Written by</th><th>Written later</th><th>Kind</th></tr></thead><tbody>${engines || `<tr><td colspan="4" class="muted">No lines.</td></tr>`}</tbody></table>
+<table class="t"><thead><tr><th>Line</th><th>Written by</th><th>Written later</th><th>Changed by her voice</th><th>Kind</th></tr></thead><tbody>${engines || `<tr><td colspan="5" class="muted">No lines.</td></tr>`}</tbody></table>
 <h3>Doubtful words</h3>
 <table class="t"><thead><tr><th>Line</th><th>Word as heard</th><th>Suggested</th><th>Outcome</th></tr></thead><tbody>${doubtful.join("") || `<tr><td colspan="4" class="muted">None.</td></tr>`}</tbody></table>
 </section>
