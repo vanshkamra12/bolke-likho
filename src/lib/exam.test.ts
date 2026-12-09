@@ -879,6 +879,19 @@ describe("X को Y से बदलो", () => {
     expect(spoken().at(-1)).toMatch(/^लाइन 1 ऐसी होगी: पादप सूरज/);
   });
 
+  it("heard as 'हाथी को घोड़े से बाद': asks 'क्या आपने कहा … बदलो?', हाँ runs it", async () => {
+    const c = await withLines();
+    await listen(c, "command", "भोजन को खाना से बाद");
+    expect(spoken().at(-1)).toBe("क्या आपने कहा: भोजन को खाना से बदलो? हाँ या नहीं।");
+    await listen(c, "command", "हाँ");
+    expect(spoken().at(-1)).toMatch(/^लाइन 1 ऐसी होगी: पौधे सूरज की रोशनी से खाना बनाते हैं/);
+    await listen(c, "command", "हाँ");
+    expect(lines(c)[0]).toBe("पौधे सूरज की रोशनी से खाना बनाते हैं");
+    await listen(c, "command", "हाथी को घोड़े से बाद");
+    await listen(c, "command", "हाँ");
+    expect(spoken().at(-1)).toBe("“हाथी” इस उत्तर में नहीं मिला।"); // not "समझ नहीं आया"
+  });
+
   it("not in the answer: says so and changes nothing", async () => {
     const c = await withLines();
     await listen(c, "command", "हाथी को घोड़ा से बदलो");

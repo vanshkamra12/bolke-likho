@@ -864,6 +864,13 @@ export class ExamController {
     const rep = parseReplace(text);
     if (rep) {
       this.clearPending();
+      if (!rep.exact) {
+        // Heard close to "X को Y से बदलो": ask before running it.
+        const canonical = `${rep.x} को ${rep.y} से बदलो`;
+        this.pending = { kind: "confirmCommand", match: { id: "replace", score: 0.7, decision: "confirm", heard: text, canonical, replace: rep } };
+        this.say(SAY.didYouSay(canonical));
+        return this.commit();
+      }
       this.log("command", `Replace “${rep.x}” with “${rep.y}”`);
       this.startReplace(rep.x, rep.y);
       return this.commit();
@@ -1363,6 +1370,10 @@ export class ExamController {
     if (!p) return;
     switch (p.kind) {
       case "confirmCommand":
+        if (yes && p.match.replace) {
+          this.log("command", `Replace “${p.match.replace.x}” with “${p.match.replace.y}” (confirmed)`);
+          return this.startReplace(p.match.replace.x, p.match.replace.y);
+        }
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
         return this.say(SAY.nothingDone);
       case "confirmSubmit":

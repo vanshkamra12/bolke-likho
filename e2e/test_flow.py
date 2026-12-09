@@ -587,6 +587,9 @@ def main():
         check("replace: only the chosen occurrence changed", "पौधे क्लोरोफिल" in ans and "पेड़ और पादप" in ans, ans)
         command("इसे हटाओ", "हटा दिया: पेड़ और पादप")
         command("हाथी को घोड़ा से बदलो", "“हाथी” इस उत्तर में नहीं मिला")
+        # As on-device Chrome really heard it on 9 Dec: बदलो -> "बाद". Asked, not "समझ नहीं आया".
+        command("हाथी को घोड़े से बाद", "क्या आपने कहा: हाथी को घोड़े से बदलो")
+        command("हाँ", "“हाथी” इस उत्तर में नहीं मिला")
 
         # Speaking speed.
         command("तेज़ बोलो", "तेज़ कर दिया")

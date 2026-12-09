@@ -306,11 +306,18 @@ describe("key-term near misses", () => {
 
 describe("X को Y से बदलो", () => {
   it("parses the replace command in its forms", () => {
-    expect(parseReplace("भोजन को खाना से बदलो")).toEqual({ x: "भोजन", y: "खाना" });
-    expect(parseReplace("कार्बन डाइऑक्साइड को ऑक्सीजन से बदलो।")).toEqual({ x: "कार्बन डाइऑक्साइड", y: "ऑक्सीजन" });
-    expect(parseReplace("होता को नहीं होता से बदल दो")).toEqual({ x: "होता", y: "नहीं होता" });
-    expect(parseReplace("1875 की जगह 1857 लिखो")).toEqual({ x: "1875", y: "1857" });
-    expect(parseReplace("replace photosinthesis with photosynthesis")).toEqual({ x: "photosinthesis", y: "photosynthesis" });
+    expect(parseReplace("भोजन को खाना से बदलो")).toEqual({ x: "भोजन", y: "खाना", exact: true });
+    expect(parseReplace("कार्बन डाइऑक्साइड को ऑक्सीजन से बदलो।")).toEqual({ x: "कार्बन डाइऑक्साइड", y: "ऑक्सीजन", exact: true });
+    expect(parseReplace("होता को नहीं होता से बदल दो")).toEqual({ x: "होता", y: "नहीं होता", exact: true });
+    expect(parseReplace("1875 की जगह 1857 लिखो")).toEqual({ x: "1875", y: "1857", exact: true });
+    expect(parseReplace("replace photosinthesis with photosynthesis")).toEqual({ x: "photosinthesis", y: "photosynthesis", exact: true });
+  });
+
+  it("a misheard बदलो still makes it a replace command, to be confirmed", () => {
+    expect(parseReplace("हाथी को घोड़े से बाद")).toEqual({ x: "हाथी", y: "घोड़े", exact: false }); // heard on-device on 9 Dec
+    for (const v of ["बदल", "बदला", "बदले", "बदली", "badlo"]) expect(parseReplace(`भोजन को खाने से ${v}`)?.exact, v).toBe(false);
+    expect(parseReplace("पौधे को सूरज से बाद में")).toBeNull(); // more words after: not the command
+    expect(parseReplace("पौधे को सूरज से रोशनी")).toBeNull();
   });
 
   it("is not a replace command otherwise", () => {

@@ -69,7 +69,7 @@ const ASK_AT = 0.6;
 export interface CommandMatch {
   id: CommandId | null;
   n?: number; // question number, if any
-  replace?: { x: string; y: string }; // for "replace"
+  replace?: { x: string; y: string; exact?: boolean }; // for "replace"
   score: number;
   decision: "run" | "confirm" | "unknown";
   heard: string;
@@ -197,13 +197,22 @@ export function onlyYesNo(heard: string): boolean | null {
   return best.s >= RUN_AT ? best.yes : null;
 }
 
+/** Words Chrome has written for बदलो (and close forms of it). */
+const NEAR_BADLO = new Set(["बाद", "बदल", "बदला", "बदले", "बदली", "बदलों", "बदलू", "बदलूं", "बादलो", "badlo", "badal", "badla"].map(normalizeForMatch));
+
 /**
  * "X को Y से बदलो" (also "X की जगह Y लिखो", "replace X with Y"): replace X with Y
  * in her answer. X is at most 6 words.
  */
-export function parseReplace(heard: string): { x: string; y: string } | null {
+export function parseReplace(heard: string): { x: string; y: string; exact: boolean } | null {
   const text = heard.trim().replace(/[।.!?]+$/, "").trim();
   if (!text) return null;
+  // "X को Y से <a word close to बदलो>": Chrome has written बदलो as "बाद" (on-device)
+  // and similar. Not exact, so the app asks "क्या आपने कहा: X को Y से बदलो?" first.
+  const near = text.match(/^(.+?)\s+को\s+(.+)\s+से\s+(\S+)$/);
+  if (near && NEAR_BADLO.has(normalizeForMatch(near[3])) && near[1].split(/\s+/).length <= 6) {
+    return { x: near[1].trim(), y: near[2].trim(), exact: false };
+  }
   const patterns = [
     /^(.+?)\s+को\s+(.+)\s+से\s+(?:बदलो|बदलें|बदल दो|बदल दीजिए|बदलिए|बदल दें)$/,
     /^(.+?)\s+की\s+जगह\s+(.+?)\s+(?:लिखो|लिखें|लिख दो|लिखिए|कर दो)$/,
@@ -216,7 +225,7 @@ export function parseReplace(heard: string): { x: string; y: string } | null {
     const y = m[2].trim();
     // ("… से मत बदलो" never matches: the verb must follow "से" directly.)
     if (!x || !y || x.split(/\s+/).length > 6) return null;
-    return { x, y };
+    return { x, y, exact: true };
   }
   return null;
 }
