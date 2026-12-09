@@ -22,7 +22,7 @@ Without Docker: `npm ci && npm run build && npm start`, then open the same addre
 
 ## A 2-minute demo
 
-You can do all of this with your eyes closed. Every action gets a spoken reply.
+You can do all of this with your eyes closed. Every action gets a spoken reply. For a stage demo, open `http://localhost:3000/?demo=1`: a **Demo reset** button in the corner clears the exam (after asking) so you can start again.
 
 1. The setup screen comes with a 3-question demo paper already filled in. Click **Start exam**.
 2. Press `Enter` and say "परीक्षा शुरू करो" (start the exam). The command ends by itself when you stop speaking. The app starts the timer and reads question 1.

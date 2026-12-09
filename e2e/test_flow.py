@@ -39,6 +39,15 @@ window.__current = null;
 window.__packOnDisk = false;      // Chrome has the Hindi pack, but this page never called install()
 window.__explicitBlocked = false; // ...and Chrome refuses explicit on-device mode on this page
 window.__emptyNext = 0;           // the next N live listens hear nothing (no text, no error)
+// Flags that survive a reload: the internet "off" while localhost still serves the page
+// (as on a real laptop with Wi-Fi off), and the Hindi pack on this laptop.
+try {
+  if (sessionStorage.__fakeOffline === "1") {
+    Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false });
+    window.__cloudDown = true;
+  }
+  if (sessionStorage.__packOnDisk === "1") window.__packOnDisk = true;
+} catch (e) {}
 window.__localBroken = false; // on-device mode fails with language-not-supported and never ends
 class FakeRecognition {
   static async available() { return window.__localStatus; }
@@ -915,6 +924,37 @@ def main():
               and "Chrome refused explicit on-device recognition here" in log, log[-1200:])
         tags = page.locator(".segs .tag").all_inner_texts()
         check("(b) script marks the offline lines", sum("ऑफ़लाइन" in t for t in tags) == 3, tags)
+
+        print("Demo reset, and a reload with the internet off")
+        page.goto(BASE + "/?demo=1&reset")
+        page.wait_for_selector("text=Start exam")
+        check("?demo=1 shows 'Demo reset'", page.is_visible("text=Demo reset"))
+        page.click("text=Start exam")
+        wait_spoken("नमस्ते सीमा")
+        command("परीक्षा शुरू करो", "प्रश्न 1।")
+        dictate("इंटरनेट रहते लिखी लाइन", "प्रश्न 1 में लिख लिया")
+        page.evaluate("sessionStorage.__fakeOffline = '1'; sessionStorage.__packOnDisk = '1'")
+        page.reload()  # localhost still serves the page with the internet off
+        page.wait_for_selector("text=to continue the exam")
+        check("offline reload: the page loads and sees no internet", page.evaluate("navigator.onLine") is False)
+        reset_spoken()
+        page.keyboard.press("a")
+        check("offline reload: resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
+        check("offline reload: her answer survived", "इंटरनेट रहते लिखी लाइन" in page.inner_text(".answer"))
+        end = time.time() + 5
+        while time.time() < end and badge() != "ऑफ़लाइन":
+            time.sleep(0.1)
+        check("offline reload: badge 'ऑफ़लाइन' (on-device found again)", badge() == "ऑफ़लाइन", badge())
+        dictate("रीलोड के बाद बिना इंटरनेट", "प्रश्न 1 में लिख लिया")
+        check("offline reload: dictation written on-device", last_mode() == "local" and "रीलोड के बाद" in page.inner_text(".answer"), last_mode())
+        check("demo=1 kept after the reload", "demo=1" in page.url and page.is_visible("text=Demo reset"), page.url)
+        page.click("text=Demo reset")
+        check("Demo reset asks first", page.is_visible("text=Reset the demo?"))
+        page.click("text=Yes, reset")
+        page.wait_for_selector("text=Start exam")
+        check("Demo reset: back to Setup, nothing saved, demo=1 kept",
+              page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None and "demo=1" in page.url, page.url)
+        page.evaluate("sessionStorage.removeItem('__fakeOffline'); sessionStorage.removeItem('__packOnDisk')")
 
         print("No Hindi voice on this computer")
         page.goto(BASE + "/?reset")

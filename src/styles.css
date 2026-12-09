@@ -111,6 +111,10 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .done-code { font-family: var(--sans); font-size: 20px; color: #f2f2f2; }
 .result-line { margin: 0 0 8px; text-align: right; font-size: 15px; }
 .banner.voice-missing { background: #5c0000; color: #fff; border: 2px solid #ff8a80; font-family: var(--sans); font-size: 17px; }
+.demo-reset { position: fixed; left: 12px; bottom: 12px; z-index: 20; display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: rgba(28, 27, 25, 0.85); color: #fff; border-radius: 6px; font: 13px var(--sans); }
+.demo-reset button { font: inherit; padding: 4px 10px; border-radius: 4px; border: 1px solid #888; background: #333; color: #fff; cursor: pointer; }
+.demo-reset button.danger { background: #8b1a1a; border-color: #ff8a80; }
+@media print { .demo-reset { display: none; } }
 .start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid #b26a00; background: #fff6e5; color: #5c3800; font-size: 15px; }
 .offline-status.ok { color: var(--ok); font-weight: 600; }
 .voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
