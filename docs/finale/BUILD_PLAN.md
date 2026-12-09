@@ -86,3 +86,18 @@ Accounts and logins, server-side answer storage, a multi-student invigilator das
 - Remove "19,000 fully blind" and "40,000 in seven states". Student count: UDISE+ 2025-26 says about 5.2 lakh children with disabilities of all types in Classes 9-12 (check against the official table), otherwise 4.7 lakh (2024-25). One year only.
 - Why now: Gulshan Kumar v. IBPS (Supreme Court, Feb 2025).
 - Say it straight: "Chrome does the speech recognition; we built the exam layer."
+
+## Plan v2 (panel-approved, 9 Dec)
+
+Replaces the remaining phases above (Phase 3 pre-recorded clips, Phases 5 to 8 as written). Done before it: Phases 1, 2 and 4, the reconnect and on-device fixes, and the Setup step "Enable offline Hindi", all pushed to `finale` on 9 Dec.
+
+Same ground rules: one commit per item, unit tests, build and e2e after each, a hand check, and no push until the team confirms. No claims of user tests or accuracy that have not happened; no Wispr Flow API.
+
+1. **"X को Y से बदलो"**: replace a word or phrase in the current answer. Read the change back and ask हाँ/नहीं before applying; if X appears more than once, ask which one.
+2. **Result file**: "Download result" writes one self-contained HTML file: the answer script, an audio player per line (embedded), the log, and a "How this answer was produced" block (engine per line, online/offline, doubtful words confirmed or not, no AI rewriting). At submit, show a short result code (first 8 characters of a SHA-256 of the result) for the teacher to write on the attendance sheet. Never call it "tamper-proof". Check that the audio plays in Chrome and Edge; report on Safari.
+3. **Wispr Flow, teacher side only**: the question-paper parser splits one dictated paragraph into questions ("प्रश्न एक …", "1." markers); a Setup tip "Write the paper by voice with Wispr Flow"; `BUILD_LOG.md` dated 9 Dec. No student Flow mode.
+4. **Voice fix**: never speak Devanagari with a non-Hindi voice; with no Hindi voice, show a teacher warning with Windows and Mac install steps.
+5. **Demo reset** (`?demo=1`), and a check that the exam resumes after a reload with Wi-Fi off on localhost.
+6. **(10 Dec) Accuracy bench**: a `?bench` page that records clips once and replays them through Chrome on-device and Chrome online separately; word and character error rates; how many errors the doubtful-word check catches; CSV export with the number of clips and speakers.
+
+**Cut:** spelling mode, "X नहीं Y", student Flow mode, the Verify screen, the share link, the CI e2e job, the Sarvam clip pipeline.
