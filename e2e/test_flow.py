@@ -1037,6 +1037,34 @@ def main():
               and "Chrome speech service confirmed" in log
               and "First words recognised after reconnecting" in log
               and "written later from its audio (बाद में लिखा गया)" in log, log[-1200:])
+        print("Accuracy bench")
+        page.goto(BASE + "/?bench")
+        page.wait_for_selector("text=Accuracy bench")
+        page.evaluate("window.__packOnDisk = true; window.__queue = []")
+        page.fill("input[placeholder='name or code']", "टेस्ट वक्ता")
+        page.fill(".bench textarea", "पौधे भोजन बनाते हैं\nयह 1857 में हुआ")
+        for i in range(2):
+            page.locator(".bench-list button").nth(i).click()
+            time.sleep(1.2)
+            page.locator(".bench-list button").nth(i).click()
+            page.wait_for_selector(f".bench-list li:nth-child({i + 1}) >> text=recorded (")
+        check("bench: two clips recorded", "2 clips from 1 speakers" in page.inner_text(".bench"), page.inner_text(".bench")[:300])
+        # Replays in order: clip 1 on-device, clip 1 online, clip 2 on-device, clip 2 online.
+        page.evaluate("window.__queue = ['पौधे भोजन बनाते हैं', 'पौधे भजन बनाते हैं', 'यह 1875 में हुआ', 'यह 1857 में हुआ']")
+        page.click("button:has-text('Run')")
+        page.wait_for_selector("text=Done: 2 clips, 1 speakers", timeout=30000)
+        dev = page.inner_text("tr[data-engine='Chrome on-device']")
+        onl = page.inner_text("tr[data-engine='Chrome online']")
+        check("bench: on-device WER 1 of 8 words, its wrong year asked about", "12.5%" in dev and "1 of 1" in dev, dev)
+        check("bench: online WER 1 of 8 words, 'भजन' not asked about", "12.5%" in onl and "0 of 1" in onl, onl)
+        with page.expect_download() as dl:
+            page.click("text=Export CSV")
+        csv = open(dl.value.path(), encoding="utf-8-sig").read()
+        check("bench CSV: clips and speakers in the header, one row per clip and engine",
+              "# clips: 2, speakers: 1 (टेस्ट वक्ता)" in csv and csv.count("\n\"टेस्ट वक्ता\",") == 4, csv[:400])
+        page.click("text=Delete all clips")
+        page.click("text=Yes, delete all clips")
+        page.wait_for_selector("text=0 clips from 0 speakers")
         check("no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
 

@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import Bench from "./screens/Bench";
 import { clearState } from "./lib/storage";
 import "./styles.css";
 
@@ -43,8 +44,5 @@ class Recover extends Component<{ children: ReactNode }, { failed: boolean }> {
 }
 
 // No StrictMode: it would mount the exam twice in development and open the mic twice.
-createRoot(document.getElementById("root")!).render(
-  <Recover>
-    <App />
-  </Recover>,
-);
+// ?bench: the accuracy bench instead of the exam app.
+createRoot(document.getElementById("root")!).render(<Recover>{params.has("bench") ? <Bench /> : <App />}</Recover>);

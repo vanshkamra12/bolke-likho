@@ -21,6 +21,9 @@ Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/fi
 - 17:32 Plan v2 item 1: "X को Y से बदलो" with read-back and confirmation.
 - 17:48 Plan v2 item 2: the result file (script, audio per line, log, how it was produced) and the 8-character result code.
 - Plan v2 item 3: a question paper dictated as one paragraph is split into questions; Setup tip for writing the paper by voice with Wispr Flow.
+- Plan v2 item 4: Hindi is never read with a non-Hindi voice; teacher warning with install steps.
+- Plan v2 item 5: `?demo=1` Demo reset; the exam resumes after a reload with the internet off (e2e).
+- Plan v2 item 6: `?bench` accuracy bench (on-device vs online, WER/CER, doubtful-word catches, CSV). Built; no clips recorded and no numbers measured yet.
 
 **Hand checks done by the team (Mac, Chrome 158)**
 - Offline gate (8 Dec): Chrome's on-device Hindi transcribed "प्रश्न दो लिखो" with Wi-Fi off.

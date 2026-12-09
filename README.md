@@ -99,6 +99,10 @@ When the laptop says the internet is back, the app does not trust that yet: Chro
 
 The exam screen shows the question, her answer and the app's last reply in large yellow-on-black text, scrolling so the newest line and the reply stay in view, with a legend of keys and commands at the bottom for the teacher or an invigilator. The exam area (not the teacher's buttons) uses `role="application"` so that Space, Enter and F2 reach the app under a screen reader. In Setup the teacher picks **Self-voicing** (the app speaks) or **Screen-reader mode**: replies go to an `aria-live` region and her screen reader reads them in its own voice, at its own speed. Screen-reader mode needs wired headphones, so the screen reader's voice doesn't end up in her answer. We have not yet tested it with NVDA.
 
+## Accuracy bench
+
+Open `http://localhost:3000/?bench` to measure recognition on your own recordings: type a speaker name and the reference sentences, record each once, then **Run** replays every clip into Chrome's on-device and online engines separately. It reports word and character error rates, how many wrong words the doubtful-word check would ask about, and exports a CSV with the number of clips and speakers. We have not published any accuracy numbers yet: only report what this page measured, on which clips.
+
 ## Architecture
 
 ```
