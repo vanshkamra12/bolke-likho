@@ -2,6 +2,7 @@
 // through Chrome on-device and Chrome online separately and score them. Numbers
 // come only from the clips recorded here, on this laptop.
 import { useEffect, useRef, useState } from "react";
+import { csvCell } from "../lib/csv";
 import { parseGlossary, parseQuestions } from "../lib/flags";
 import { Recorder, recogniseClip } from "../lib/speech";
 import { charErrors, flagsCaught, pct, wordErrors } from "../lib/wer";
@@ -156,12 +157,14 @@ export default function Bench() {
 
   const exportCsv = () => {
     const speakers = [...new Set(clips.map((c) => c.speaker))];
-    const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
+    // Every text cell through csvCell (no formula can run); header lines are one quoted
+    // cell each, so a comma in a speaker's name cannot start a new cell.
+    const q = csvCell;
     const lines = [
-      `# BolKe Likho accuracy bench, ${new Date().toISOString()}`,
-      `# clips: ${clips.length}, speakers: ${speakers.length} (${speakers.join("; ")})`,
-      `# browser: ${navigator.userAgent}`,
-      "# Measured only on the clips above. Error rates over reference words/characters; flagged = asked about by the doubtful-word check.",
+      q(`# BolKe Likho accuracy bench, ${new Date().toISOString()}`),
+      q(`# clips: ${clips.length}, speakers: ${speakers.length} (${speakers.join("; ")})`),
+      q(`# browser: ${navigator.userAgent}`),
+      q("# Measured only on the clips above. Error rates over reference words/characters; flagged = asked about by the doubtful-word check."),
       "speaker,sentence,engine,reference,recognised,error,ref_words,sub,del,ins,wer,ref_chars,char_errors,cer,wrong_words,flagged_wrong,flagged_correct,seconds",
       ...rows.map((r) =>
         [
@@ -170,7 +173,7 @@ export default function Bench() {
           q(r.engine),
           q(r.clip.reference),
           q(r.recognised),
-          r.error ?? "",
+          q(r.error ?? ""),
           r.n,
           r.sub,
           r.del,
