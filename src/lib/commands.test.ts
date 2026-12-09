@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bareLineNumber, looksLikeCommand, matchCommand, onlyYesNo, yesNo } from "./commands";
+import { bareLineNumber, looksLikeCommand, matchCommand, onlyYesNo, parseReplace, yesNo } from "./commands";
 import { findFlags, nearGlossary, parseGlossary, parseQuestions } from "./flags";
 import { applySpokenPunctuation, digitsToHindiWords, extractNumber, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 
@@ -252,3 +252,20 @@ describe("key-term near misses", () => {
     expect(findFlags(ordinary.split(" "), [], glossary)).toEqual([]);
   });
 });
+
+describe("X को Y से बदलो", () => {
+  it("parses the replace command in its forms", () => {
+    expect(parseReplace("भोजन को खाना से बदलो")).toEqual({ x: "भोजन", y: "खाना" });
+    expect(parseReplace("कार्बन डाइऑक्साइड को ऑक्सीजन से बदलो।")).toEqual({ x: "कार्बन डाइऑक्साइड", y: "ऑक्सीजन" });
+    expect(parseReplace("होता को नहीं होता से बदल दो")).toEqual({ x: "होता", y: "नहीं होता" });
+    expect(parseReplace("1875 की जगह 1857 लिखो")).toEqual({ x: "1875", y: "1857" });
+    expect(parseReplace("replace photosinthesis with photosynthesis")).toEqual({ x: "photosinthesis", y: "photosynthesis" });
+  });
+
+  it("is not a replace command otherwise", () => {
+    for (const t of ["भोजन को खाना से मत बदलो", "पत्ते सूरज से भोजन बनाते हैं", "इसे हटाओ", "को से बदलो", "a b c d e f g को y से बदलो"]) {
+      expect(parseReplace(t), t).toBeNull();
+    }
+  });
+});
+

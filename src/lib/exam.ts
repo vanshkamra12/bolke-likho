@@ -2,10 +2,21 @@
 // Core rule: write exactly what she says. Never correct, rephrase or translate;
 // the only edits are ones she confirms herself ("हाँ", or re-saying a word).
 import type { ExamState, Flag, LogEntry, Segment } from "../types";
-import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord, type FlagRef } from "./answer";
+import {
+  answerProgress,
+  findPhrase,
+  liveSegments,
+  openFlagRefs,
+  preview,
+  replacePhrase,
+  replaceWord,
+  type FlagRef,
+  type PhraseHit,
+} from "./answer";
 import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
 import {
   bareLineNumber,
+  parseReplace,
   HELP_TEXT,
   looksLikeCommand,
   matchCommand,
@@ -29,7 +40,7 @@ import {
   type Heard,
 } from "./speech";
 import { loadAudio, saveAudio, saveState } from "./storage";
-import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
+import { applySpokenPunctuation, bareWord, digitsToHindiWords, extractNumber, hasDigit, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 import {
   beepError,
   beepListen,
@@ -58,6 +69,8 @@ type Pending =
   | ({ kind: "flag" } & FlagRef)
   | ({ kind: "flagRetry" } & FlagRef) // she said "no": the next Space hold re-says that word
   | { kind: "lowConfidence"; segId: string }
+  | { kind: "replaceChoose"; x: string; y: string; hits: PhraseHit[] } // X occurs more than once: which?
+  | { kind: "replaceConfirm"; x: string; y: string; hit: PhraseHit; prompt: string }
   | { kind: "writeLine"; text: string; audio: Blob | null; confidence: number; engine: string } // dictated only "लाइन 1"
   | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number; engine: string };
 
@@ -827,6 +840,15 @@ export class ExamController {
     }
     this.log("command", `Heard “${text}”`);
 
+    // "X को Y से बदलो" is parsed whole (it carries words, not a fixed phrase); it also
+    // cancels any open question.
+    const rep = parseReplace(text);
+    if (rep) {
+      this.clearPending();
+      this.log("command", `Replace “${rep.x}” with “${rep.y}”`);
+      this.startReplace(rep.x, rep.y);
+      return this.commit();
+    }
     if (this.pending && this.pending.kind !== "flagRetry") return this.answerPending(text);
 
     const m = matchCommand(text);
@@ -854,6 +876,7 @@ export class ExamController {
 
   /** A command-key reply while a yes/no question is open. */
   private async answerPending(text: string) {
+    if (this.pending?.kind === "replaceChoose") return this.answerChoose(this.pending, text);
     const yn = yesNo(text);
     if (yn !== null) {
       this.unclearReplies = 0;
@@ -923,6 +946,8 @@ export class ExamController {
         return this.deleteLine(n ?? 0);
       case "whereAmI":
         return this.whereAmI();
+      case "replace":
+        return; // handled by parseReplace in onCommand
       case "faster":
       case "slower": {
         if (s.config.voiceMode === "screenreader") return this.say(SAY.rateIsScreenReaders);
@@ -968,6 +993,78 @@ export class ExamController {
     const segs = this.currentSegments();
     if (!segs.length) return this.say(SAY.nothingWritten(this.state.current));
     this.say(segs.map((seg, i) => SAY.answerPart(i + 1, seg.audioOnly ? null : wordsToText(seg.words))).join(" "));
+  }
+
+  // ---- "X को Y से बदलो" -----------------------------------------------------------
+
+  /** Line number of a segment in the current question, as shown on screen. */
+  private lineNumberOf(segId: string): number {
+    return this.currentSegments().findIndex((x) => x.id === segId) + 1;
+  }
+
+  private startReplace(x: string, y: string) {
+    const hits = findPhrase(this.currentSegments(), x);
+    if (!hits.length) return this.say(SAY.replaceNotFound(x));
+    if (hits.length === 1) return this.askReplace(hits[0], x, y);
+    this.unclearReplies = 0;
+    this.pending = { kind: "replaceChoose", x, y, hits };
+    this.say(SAY.replaceWhich(x, hits.map((h) => this.lineNumberOf(h.segId))));
+  }
+
+  /** Read the changed line back and ask before changing anything. */
+  private askReplace(hit: PhraseHit, x: string, y: string) {
+    const seg = this.state.segments.find((s) => s.id === hit.segId);
+    if (!seg) return this.say(SAY.nothingDone);
+    const after = replacePhrase(seg, hit.index, hit.len, y.split(/\s+/));
+    const prompt = SAY.replaceConfirm(this.lineNumberOf(seg.id), wordsToText(after.words));
+    this.unclearReplies = 0;
+    this.pending = { kind: "replaceConfirm", x, y, hit, prompt };
+    this.say(prompt);
+  }
+
+  /** "पहला", "दूसरा", "2", or "लाइन 3" (if X is only once on that line). */
+  private chooseHit(hits: PhraseHit[], text: string): PhraseHit | null {
+    const { n } = extractNumber(text);
+    if (n === null) return null;
+    if (/लाइन|पंक्ति|line/i.test(text)) {
+      const onLine = hits.filter((h) => this.lineNumberOf(h.segId) === n);
+      if (onLine.length === 1) return onLine[0];
+    }
+    return hits[n - 1] ?? null;
+  }
+
+  private answerChoose(p: Extract<Pending, { kind: "replaceChoose" }>, text: string) {
+    const hit = this.chooseHit(p.hits, text);
+    if (hit) return this.askReplace(hit, p.x, p.y);
+    if (yesNo(text) === false) {
+      this.clearPending();
+      return this.say(SAY.nothingDone);
+    }
+    if (isRepeat(matchCommand(text))) {
+      void repeatLast();
+      return;
+    }
+    // First unclear reply: ask again. Second: leave the answer as it is.
+    if (this.unclearReplies === 0) {
+      this.unclearReplies++;
+      return this.say(SAY.replaceWhichAgain);
+    }
+    this.clearPending();
+    return this.say(SAY.nothingDone);
+  }
+
+  private applyReplace(hit: PhraseHit, x: string, y: string) {
+    const seg = this.state.segments.find((s) => s.id === hit.segId);
+    const want = x.split(/\s+/).map((w) => normalizeForMatch(bareWord(w)));
+    const still = seg?.words.slice(hit.index, hit.index + hit.len).map((w) => normalizeForMatch(bareWord(w)));
+    if (!seg || seg.deleted || !still || still.join(" ") !== want.join(" ")) return this.say(SAY.replaceNotFound(x));
+    const label = this.lineLabel(seg);
+    const changed = replacePhrase(seg, hit.index, hit.len, y.split(/\s+/));
+    seg.words = changed.words;
+    seg.flags = changed.flags;
+    this.log("edit", `Replaced “${x}” with “${y}” in ${label} (student command, confirmed)`);
+    this.commit();
+    this.say(SAY.replaced(y));
   }
 
   /** "लाइन 3 सुनाओ": line N of the current question, as numbered on screen. */
@@ -1031,6 +1128,8 @@ export class ExamController {
     if (this.pending?.kind === "flagRetry") return this.onFlagRetry(this.pending, text);
     // A yes/no question is open and all she said is "हाँ" or "नहीं": that is her
     // answer (she pressed Space instead of Enter), not a line of her answer.
+    // "Which one?" answered with Space ("दूसरा"): her answer, not a line.
+    if (this.pending?.kind === "replaceChoose" && this.chooseHit(this.pending.hits, text)) return this.answerChoose(this.pending, text);
     const yn = this.pending ? onlyYesNo(text) : null;
     if (yn !== null) {
       this.log("command", `Heard “${text}” (said with Space, taken as the reply)`);
@@ -1055,6 +1154,12 @@ export class ExamController {
 
     // She may have pressed Space instead of Enter for a command: ask rather than write it.
     // "हाँ" runs it; "नहीं" writes it as her answer after all.
+    const rep = parseReplace(text);
+    if (rep) {
+      const match: CommandMatch = { id: "replace", score: 1, decision: "run", heard: text, replace: rep };
+      this.pending = { kind: "wasCommand", match, text, audio, confidence: heard.confidence, engine: this.lineEngine };
+      return this.say(SAY.wasItCommand);
+    }
     const cmd = looksLikeCommand(text);
     if (cmd) {
       this.pending = { kind: "wasCommand", match: cmd, text, audio, confidence: heard.confidence, engine: this.lineEngine };
@@ -1222,6 +1327,10 @@ export class ExamController {
         return this.say(SAY.isItRight);
       case "writeLine":
         return this.say(SAY.writeLineAsAnswer);
+      case "replaceConfirm":
+        return this.say(p.prompt);
+      case "replaceChoose":
+        return this.say(SAY.replaceWhichAgain);
     }
   }
 
@@ -1237,9 +1346,15 @@ export class ExamController {
         if (yes) return this.submit(false);
         return this.say(SAY.examContinues);
       case "wasCommand":
+        if (yes && p.match.replace) return this.startReplace(p.match.replace.x, p.match.replace.y);
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
         this.lineEngine = p.engine;
         return this.acceptDictation(p.text, p.audio, p.confidence);
+      case "replaceConfirm":
+        if (yes) return this.applyReplace(p.hit, p.x, p.y);
+        return this.say(SAY.nothingDone);
+      case "replaceChoose":
+        return this.say(SAY.nothingDone); // she said नहीं to "which one?"
       case "writeLine":
         this.lineEngine = p.engine;
         if (yes) return this.acceptDictation(p.text, p.audio, p.confidence);
@@ -1363,6 +1478,7 @@ const COMMAND_LABELS: Record<CommandId, string> = {
   whereAmI: "Where am I",
   faster: "Speak faster",
   slower: "Speak slower",
+  replace: "Replace words",
   yes: "Yes (nothing was asked)",
   no: "No (nothing was asked)",
 };

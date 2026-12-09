@@ -553,6 +553,24 @@ def main():
         command("इसे हटाओ", "हटा दिया: बिना इंटरनेट")
         command("लाइन 2 मत हटाओ", "समझ नहीं आया")
 
+        # "X को Y से बदलो": read back, changed only on हाँ; asks which when X is there twice.
+        command("भोजन को खाना से बदलो", "लाइन 1 ऐसी होगी: पौधे क्लोरोफिल की मदद से खाना बनाते हैं")
+        command("नहीं", "कुछ नहीं किया")
+        check("replace: नहीं changes nothing", "भोजन बनाते" in page.inner_text(".answer"))
+        command("भोजन को खाना से बदलो", "बदलूँ? हाँ या नहीं")
+        command("हाँ", "बदल दिया: खाना")
+        check("replace: हाँ changes the line", "खाना बनाते" in page.inner_text(".answer") and "भोजन" not in page.inner_text(".answer"))
+        command("खाना को भोजन से बदलो", "बदलूँ")
+        command("हाँ", "बदल दिया: भोजन")
+        dictate("पेड़ और पौधे हरे होते हैं", "प्रश्न 1 में लिख लिया")
+        command("पौधे को पादप से बदलो", "“पौधे” 2 बार है: पहला लाइन 1 में, दूसरा लाइन 3 में")
+        command("दूसरा", "लाइन 3 ऐसी होगी: पेड़ और पादप हरे होते हैं")
+        command("हाँ", "बदल दिया: पादप")
+        ans = page.inner_text(".answer")
+        check("replace: only the chosen occurrence changed", "पौधे क्लोरोफिल" in ans and "पेड़ और पादप" in ans, ans)
+        command("इसे हटाओ", "हटा दिया: पेड़ और पादप")
+        command("हाथी को घोड़ा से बदलो", "“हाथी” इस उत्तर में नहीं मिला")
+
         # Speaking speed.
         command("तेज़ बोलो", "तेज़ कर दिया")
         rate = page.evaluate("(window.__rates.filter(r => r[0].includes('तेज़ कर दिया')).pop() || [])[1]")
@@ -638,6 +656,7 @@ def main():
               and "Laptop went offline" in log and "Laptop back online" in log,
               [l for l in log.splitlines() if "Laptop" in l or "offline" in l])
         check("log keeps what Chrome heard when not understood", "Not understood: “आज मौसम" in log)
+        check("log records the replace", "Replaced “भोजन” with “खाना” in Q1 line 1 (student command, confirmed)" in log, log[-600:])
         check("log records edits",
               "changed to 'क्लोरोफिल'" in log and "(student confirmed)" in log and "(student re-said it)" in log, log[-600:])
         check("log is in plain words for the teacher",

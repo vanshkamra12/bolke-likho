@@ -34,7 +34,7 @@ You can do all of this with your eyes closed. Every action gets a spoken reply.
 
 ## Voice commands
 
-There are 19 commands, plus "हाँ" and "नहीं" to answer the app's questions. Press `Enter` and speak a command; it ends 1.2 s after she stops speaking (8 s at most). Press `Space` to start dictating an answer and `Space` again to stop. `F2` says where she is, and any other key stops the app talking. `Ctrl` is left alone, because screen readers use it to stop their own speech.
+There are 20 commands, plus "हाँ" and "नहीं" to answer the app's questions. Press `Enter` and speak a command; it ends 1.2 s after she stops speaking (8 s at most). Press `Space` to start dictating an answer and `Space` again to stop. `F2` says where she is, and any other key stops the app talking. `Ctrl` is left alone, because screen readers use it to stop their own speech.
 
 | Say | Meaning | What happens |
 |---|---|---|
@@ -46,6 +46,7 @@ There are 19 commands, plus "हाँ" and "नहीं" to answer the app's q
 | पूरा उत्तर सुनाओ | read the whole answer | Reads every segment of the current answer, numbered |
 | इसे हटाओ / वापस लाओ | delete this / bring it back | Deletes the last segment and says its first words, or restores it |
 | लाइन [n] सुनाओ / लाइन [n] हटाओ | read / delete line n | Reads line n of this answer slowly, or deletes it ("वापस लाओ" restores it) |
+| [X] को [Y] से बदलो | replace X with Y | Reads the changed line back and changes it only on हाँ. If X is there more than once, asks which ("पहला, दूसरा…" or "लाइन 3"). Also "X की जगह Y लिखो" |
 | मैं कहाँ हूँ | where am I | Question number, lines written, time left (same as `F2`) |
 | तेज़ बोलो / धीरे बोलो | speak faster / slower | Six speeds from 0.7 to 2.2. Doubtful words are always asked slowly |
 | शब्द जाँचो | check words | Goes through the doubtful words in this answer again |

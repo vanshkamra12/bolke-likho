@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Flag, Segment } from "../types";
-import { answerProgress, liveSegments, openFlagRefs, preview, replaceWord } from "./answer";
+import { answerProgress, findPhrase, liveSegments, openFlagRefs, preview, replacePhrase, replaceWord } from "./answer";
 import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
 import { SAY } from "./phrases";
 
@@ -86,3 +86,29 @@ describe("exam clock", () => {
     expect(SAY.timeLeft(125)).toBe("2 मिनट 5 सेकंड बचे हैं।");
   });
 });
+
+describe("replacing a phrase in her answer", () => {
+  const a = seg("a", 1, { words: "पौधे क्लोरोफ़िल की मदद से भोजन बनाते हैं।".split(" "), flags: [flag(1, "kept"), flag(7, "open")] });
+  const b = seg("b", 1, { words: "पेड़ और पौधे हरे होते हैं".split(" ") });
+  const audio = seg("c", 1, { words: ["[ऑडियो 1]"], audioOnly: true });
+
+  it("finds every occurrence, accent- and punctuation-tolerant, never in audio-only lines", () => {
+    expect(findPhrase([a, b, audio], "पौधे")).toEqual([
+      { segId: "a", index: 0, len: 1 },
+      { segId: "b", index: 2, len: 1 },
+    ]);
+    expect(findPhrase([a], "क्लोरोफिल की")).toEqual([{ segId: "a", index: 1, len: 2 }]); // nukta ignored
+    expect(findPhrase([a], "बनाते हैं")).toEqual([{ segId: "a", index: 6, len: 2 }]); // "हैं।" matches
+    expect(findPhrase([a, audio], "ऑडियो")).toEqual([]);
+  });
+
+  it("replaces words, keeps the punctuation after them, moves later flags", () => {
+    const r = replacePhrase(a, 6, 2, ["बनाते", "है"]);
+    expect(r.words.join(" ")).toBe("पौधे क्लोरोफ़िल की मदद से भोजन बनाते है।");
+    const r2 = replacePhrase(a, 5, 1, ["खाना", "पानी"]);
+    expect(r2.words.join(" ")).toBe("पौधे क्लोरोफ़िल की मदद से खाना पानी बनाते हैं।");
+    expect(r2.flags).toEqual([flag(1, "kept"), flag(8, "open")]); // shifted by one
+    expect(replacePhrase(a, 1, 1, ["क्लोरोफिल"]).flags).toEqual([flag(7, "open")]); // the replaced word's flag goes
+  });
+});
+

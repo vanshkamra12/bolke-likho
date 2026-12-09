@@ -41,6 +41,7 @@ const LEGEND: [string, string][] = [
   ["इसे हटाओ · वापस लाओ", "delete · undo"],
   ["शब्द जाँचो", "check doubtful words"],
   ["लाइन 2 सुनाओ · लाइन 2 हटाओ", "read · delete line 2"],
+  ["भोजन को खाना से बदलो", "replace a word (asks first)"],
   ["मैं कहाँ हूँ · कितना समय बचा है", "where am I · time left"],
   ["तेज़ बोलो · धीरे बोलो", "speak faster · slower"],
   ["दोहराओ · मदद", "repeat · help"],

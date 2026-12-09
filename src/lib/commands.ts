@@ -22,6 +22,7 @@ export type CommandId =
   | "whereAmI"
   | "faster"
   | "slower"
+  | "replace" // "X को Y से बदलो": parsed by parseReplace, not by fuzzy matching
   | "yes"
   | "no";
 
@@ -52,6 +53,7 @@ export const COMMANDS: Record<CommandId, string[]> = {
   whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
   faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
   slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
+  replace: [],
   yes: ["हाँ", "हा", "हाँ जी", "जी हाँ", "हाँ जमा करो", "yes", "यस", "haan", "han", "सही", "सही है", "ठीक है"],
   no: ["नहीं", "नही", "ना", "नहीं जी", "no", "नो", "nahi", "nahin", "गलत"],
 };
@@ -67,6 +69,7 @@ const ASK_AT = 0.6;
 export interface CommandMatch {
   id: CommandId | null;
   n?: number; // question number, if any
+  replace?: { x: string; y: string }; // for "replace"
   score: number;
   decision: "run" | "confirm" | "unknown";
   heard: string;
@@ -194,9 +197,33 @@ export function onlyYesNo(heard: string): boolean | null {
   return best.s >= RUN_AT ? best.yes : null;
 }
 
+/**
+ * "X को Y से बदलो" (also "X की जगह Y लिखो", "replace X with Y"): replace X with Y
+ * in her answer. X is at most 6 words.
+ */
+export function parseReplace(heard: string): { x: string; y: string } | null {
+  const text = heard.trim().replace(/[।.!?]+$/, "").trim();
+  if (!text) return null;
+  const patterns = [
+    /^(.+?)\s+को\s+(.+)\s+से\s+(?:बदलो|बदलें|बदल दो|बदल दीजिए|बदलिए|बदल दें)$/,
+    /^(.+?)\s+की\s+जगह\s+(.+?)\s+(?:लिखो|लिखें|लिख दो|लिखिए|कर दो)$/,
+    /^replace\s+(.+?)\s+with\s+(.+)$/i,
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    if (!m) continue;
+    const x = m[1].trim();
+    const y = m[2].trim();
+    // ("… से मत बदलो" never matches: the verb must follow "से" directly.)
+    if (!x || !y || x.split(/\s+/).length > 6) return null;
+    return { x, y };
+  }
+  return null;
+}
+
 export const HELP_TEXT =
   "उत्तर लिखवाने के लिए स्पेस दबाइए, बोलिए, फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। " +
   "एफ़ टू दबाने पर: आप कहाँ हैं। कोई और बटन दबाने पर आवाज़ रुक जाती है। " +
   "आदेश हैं: प्रश्न दो पढ़ो। प्रश्न दोबारा पढ़ो। अगला प्रश्न। पिछला प्रश्न। आखिरी लाइन सुनाओ। पूरा उत्तर सुनाओ। " +
-  "लाइन दो सुनाओ। लाइन दो हटाओ। इसे हटाओ। वापस लाओ। शब्द जाँचो। मैं कहाँ हूँ। कितना समय बचा है। " +
+  "लाइन दो सुनाओ। लाइन दो हटाओ। इसे हटाओ। वापस लाओ। पौधे को पेड़ से बदलो। शब्द जाँचो। मैं कहाँ हूँ। कितना समय बचा है। " +
   "तेज़ बोलो। धीरे बोलो। दोहराओ। उत्तर जमा करो।";

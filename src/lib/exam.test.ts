@@ -813,3 +813,93 @@ describe("cloud mode (no on-device Hindi): a session that returns nothing", () =
     expect(engine().setMode).not.toHaveBeenCalledWith("online");
   });
 });
+
+describe("X को Y से बदलो", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+    setLevel(0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const withLines = async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पौधे सूरज की रोशनी से भोजन बनाते हैं");
+    await listen(c, "dictate", "यह 1875 में हुआ");
+    await listen(c, "command", "हाँ"); // the doubtful 1875: kept as heard for now
+    await listen(c, "dictate", "पेड़ और पौधे हरे होते हैं");
+    return c;
+  };
+
+  it("once in the answer: reads the new line back, changes it only on हाँ, and logs it", async () => {
+    const c = await withLines();
+    await listen(c, "command", "भोजन को खाना से बदलो");
+    expect(spoken().at(-1)).toBe("लाइन 1 ऐसी होगी: पौधे सूरज की रोशनी से खाना बनाते हैं। बदलूँ? हाँ या नहीं।");
+    expect(lines(c)[0]).toBe("पौधे सूरज की रोशनी से भोजन बनाते हैं"); // not yet
+    await listen(c, "command", "हाँ");
+    expect(lines(c)[0]).toBe("पौधे सूरज की रोशनी से खाना बनाते हैं");
+    expect(spoken().at(-1)).toBe("बदल दिया: खाना।");
+    expect(c.snapshot().state.log.at(-1)?.detail).toBe("Replaced “भोजन” with “खाना” in Q1 line 1 (student command, confirmed)");
+  });
+
+  it("नहीं leaves the answer as it was", async () => {
+    const c = await withLines();
+    await listen(c, "command", "1875 की जगह 1857 लिखो");
+    await listen(c, "command", "नहीं");
+    expect(lines(c)[1]).toBe("यह 1875 में हुआ");
+    expect(spoken().at(-1)).toBe("ठीक है, कुछ नहीं किया।");
+  });
+
+  it("more than once: asks which one, then confirms", async () => {
+    const c = await withLines();
+    await listen(c, "command", "पौधे को पादप से बदलो");
+    expect(spoken().at(-1)).toBe("“पौधे” 2 बार है: पहला लाइन 1 में, दूसरा लाइन 3 में। कौन सा? बोलिए: पहला, दूसरा…");
+    await listen(c, "command", "दूसरा");
+    expect(spoken().at(-1)).toBe("लाइन 3 ऐसी होगी: पेड़ और पादप हरे होते हैं। बदलूँ? हाँ या नहीं।");
+    await listen(c, "command", "हाँ");
+    expect(lines(c)).toEqual(["पौधे सूरज की रोशनी से भोजन बनाते हैं", "यह 1875 में हुआ", "पेड़ और पादप हरे होते हैं"]);
+  });
+
+  it("which one: 'लाइन 1' picks by line, a dictated 'पहला' counts too, an unclear reply is asked again once", async () => {
+    const c = await withLines();
+    await listen(c, "command", "पौधे को पादप से बदलो");
+    await listen(c, "command", "पता नहीं कौन");
+    expect(spoken().at(-1)).toBe("ठीक है, कुछ नहीं किया।"); // contains नहीं: taken as no
+    await listen(c, "command", "पौधे को पादप से बदलो");
+    await listen(c, "command", "शायद");
+    expect(spoken().at(-1)).toBe("कौन सा? बोलिए: पहला, दूसरा, या नहीं।");
+    await listen(c, "command", "लाइन 1");
+    expect(spoken().at(-1)).toMatch(/^लाइन 1 ऐसी होगी: पादप सूरज/);
+    await listen(c, "command", "नहीं");
+    await listen(c, "command", "पौधे को पादप से बदलो");
+    await listen(c, "dictate", "पहला"); // with Space: still her reply, not a line
+    expect(lines(c)).toHaveLength(3);
+    expect(spoken().at(-1)).toMatch(/^लाइन 1 ऐसी होगी: पादप सूरज/);
+  });
+
+  it("not in the answer: says so and changes nothing", async () => {
+    const c = await withLines();
+    await listen(c, "command", "हाथी को घोड़ा से बदलो");
+    expect(spoken().at(-1)).toBe("“हाथी” इस उत्तर में नहीं मिला।");
+  });
+
+  it("said with Space: asked about first; हाँ then runs it", async () => {
+    const c = await withLines();
+    await listen(c, "dictate", "भोजन को खाना से बदलो");
+    expect(spoken().at(-1)).toBe("क्या यह आदेश था? हाँ या नहीं।");
+    expect(lines(c)).toHaveLength(3);
+    await listen(c, "command", "हाँ");
+    expect(spoken().at(-1)).toMatch(/^लाइन 1 ऐसी होगी:/);
+  });
+
+  it("a doubtful word after the change keeps its question", async () => {
+    const c = await withLines();
+    const before = c.snapshot().state.segments[1].flags.map((f) => f.index);
+    await listen(c, "command", "यह को ये बात से बदलो"); // one word becomes two
+    await listen(c, "command", "हाँ");
+    expect(lines(c)[1]).toBe("ये बात 1875 में हुआ");
+    expect(c.snapshot().state.segments[1].flags.map((f) => f.index)).toEqual(before.map((i) => i + 1));
+  });
+});
+

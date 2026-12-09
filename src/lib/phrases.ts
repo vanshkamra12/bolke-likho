@@ -8,6 +8,12 @@ function answeredCount(n: number): string {
   return n === 1 ? "1 प्रश्न का उत्तर" : `${n} प्रश्नों के उत्तर`;
 }
 
+const ORDINALS = ["पहला", "दूसरा", "तीसरा", "चौथा", "पाँचवाँ", "छठा", "सातवाँ", "आठवाँ", "नौवाँ", "दसवाँ"];
+/** "पहला", "दूसरा" … then "11वाँ". */
+function ordinal(n: number): string {
+  return ORDINALS[n - 1] ?? `${n}वाँ`;
+}
+
 /** "अभी कुछ नहीं लिखा" / "1 लाइन" / "3 लाइनें". */
 function lineCount(n: number): string {
   if (n === 0) return "अभी कुछ नहीं लिखा";
@@ -88,6 +94,13 @@ export const SAY = {
   nothingToDelete: "हटाने को कुछ नहीं है।",
   restored: "वापस आ गया।",
   nothingToRestore: "वापस लाने को कुछ नहीं है।",
+
+  // "X को Y से बदलो"
+  replaceNotFound: (x: string) => `“${x}” इस उत्तर में नहीं मिला।`,
+  replaceWhich: (x: string, lines: number[]) =>
+    `“${x}” ${lines.length} बार है: ${lines.map((l, i) => `${ordinal(i + 1)} लाइन ${l} में`).join(", ")}। कौन सा? बोलिए: पहला, दूसरा…`,
+  replaceWhichAgain: "कौन सा? बोलिए: पहला, दूसरा, या नहीं।",
+  replaceConfirm: (line: number, newLine: string) => `लाइन ${line} ऐसी होगी: ${newLine}। बदलूँ? हाँ या नहीं।`,
 
   // Speaking speed
   faster: "तेज़ कर दिया।",
