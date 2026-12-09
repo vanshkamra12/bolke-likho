@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExamState } from "../types";
+import { parseGlossary, parseQuestions } from "./flags";
 import { buildResult } from "./result";
 
 function exam(): ExamState {
@@ -111,3 +112,71 @@ describe("result file", () => {
     expect((await buildResult(exam(), otherClip)).code).not.toBe(base);
   });
 });
+
+describe("result file: user-entered text can never become markup", () => {
+  const SCRIPT = "<script>alert(1)</script>";
+  const IMG = "<img src=x onerror=alert(1)>";
+  const BOTH = `${SCRIPT} ${IMG}`;
+
+  function hostile(): ExamState {
+    // The payloads in every field a person can type or say, the paper parsed as Setup parses it.
+    const questions = parseQuestions(`1. ${SCRIPT} प्रकाश संश्लेषण क्या है?\n2. ${IMG} 1857 के दो कारण\n3. "quote' & ampersand`);
+    const glossary = parseGlossary(`${SCRIPT}=${IMG}`);
+    const e = exam();
+    e.config = { ...e.config, studentName: BOTH, rollNo: IMG, testTitle: SCRIPT, questions, glossary };
+    e.segments[0].words = BOTH.split(" ");
+    e.segments[0].flags = [{ index: 0, word: SCRIPT, suggestion: IMG, status: "open", misses: 0 }];
+    e.segments[0].engine = IMG;
+    e.segments[0].recognised = SCRIPT;
+    e.segments[0].edits = [{ from: SCRIPT, to: IMG, t: 1 }];
+    e.log = [...e.log, { t: 1, kind: "dictation", detail: `Q1 line 1: ${BOTH}` }];
+    return e;
+  }
+
+  /** Every tag in the file, by name, so a test can see exactly which elements exist. */
+  const tags = (html: string) => [...html.matchAll(/<([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>/g)].map((m) => m[0]);
+  /** A tag's attribute names: quoted values removed (escaped text inside them is inert). */
+  const attrNames = (tag: string) => tag.replace(/"[^"]*"/g, '""');
+
+  it("escapes the payloads everywhere: no injected script, img, or event-handler attribute", async () => {
+    const { html } = await buildResult(hostile(), load);
+    const all = tags(html);
+    // Only the file's own two scripts: the JSON record (not executable) and the "Save clip" helper.
+    expect(all.filter((t) => /^<script/i.test(t))).toEqual(['<script type="application/json" id="bolke-record">', "<script>"]);
+    expect(all.filter((t) => /^<(img|svg|iframe|object|embed|link|meta http-equiv|base|form)/i.test(t))).toEqual([]);
+    expect(all.filter((t) => /\son[a-z]+\s*=/i.test(attrNames(t)))).toEqual([]); // no onerror=, onclick=, … attribute
+    expect(all.filter((t) => /'/.test(t))).toEqual([]); // every attribute value is double-quoted; a quote in text is &#39;
+    expect(html).not.toMatch(/javascript:/i);
+    // The text is still there for the teacher to read, as text.
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).toContain("&quot;quote&#39; &amp; ampersand");
+  });
+
+  it("the JSON record cannot close its script tag, and still reads back exactly", async () => {
+    const e = hostile();
+    const { html } = await buildResult(e, load);
+    const block = html.match(/<script type="application\/json" id="bolke-record">(.*?)<\/script>/s)![1];
+    expect(block).not.toContain("<"); // so "</script>" inside the data cannot end the block
+    const record = JSON.parse(block);
+    expect(record.student).toBe(BOTH);
+    expect(record.questions[0].text).toBe(`${SCRIPT} प्रकाश संश्लेषण क्या है?`);
+  });
+
+  it("the inline 'Save clip' script is the fixed one, with no user text in it", async () => {
+    const { html } = await buildResult(hostile(), load);
+    const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+    expect(inline).toHaveLength(1);
+    expect(inline[0]).not.toMatch(/alert|सीमा|प्रश्न/);
+  });
+
+  it("values read back from a saved state are escaped too (log type, word status, numbers)", async () => {
+    const e = exam();
+    (e.log[0] as { kind: string }).kind = IMG; // as if the saved state had been edited
+    (e.segments[0].flags[0] as { status: string }).status = SCRIPT;
+    (e.config as { minutes: unknown }).minutes = IMG;
+    const { html } = await buildResult(e, load);
+    expect(tags(html).filter((t) => /^<(img|script>)/i.test(t) || /\son[a-z]+\s*=/i.test(attrNames(t)))).toEqual(["<script>"]);
+  });
+});
+

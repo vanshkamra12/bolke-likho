@@ -51,7 +51,13 @@ function base64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/**
+ * HTML-escape any value put into the file: text and attribute values alike. Every
+ * interpolation goes through this, including numbers and app-made values, because
+ * they are read back from saved state that could have been edited.
+ */
+const esc = (v: unknown) =>
+  String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const time = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
 
 export interface ResultFile {
@@ -108,42 +114,42 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
         ? lines
             .map(({ seg, line }) => {
               const clip = clips.get(seg.id);
-              const id = `q${seg.q}l${line}`;
+              const id = `q${esc(seg.q)}l${esc(line)}`;
               const audio = clip
-                ? `<audio id="${id}" controls preload="none" src="data:${esc(clip.type)};base64,${base64(clip.bytes)}"></audio>` +
-                  `<a class="dl" href="#" data-audio="${id}" download="${esc(config.studentName)}-Q${seg.q}-line${line}.webm">Save clip</a>`
+                ? `<audio id="${esc(id)}" controls preload="none" src="data:${esc(clip.type)};base64,${base64(clip.bytes)}"></audio>` +
+                  `<a class="dl" href="#" data-audio="${esc(id)}" download="${esc(config.studentName)}-Q${esc(seg.q)}-line${esc(line)}.webm">Save clip</a>`
                 : `<span class="muted no-audio">${seg.hasAudio ? "audio missing from this laptop's storage" : "no audio was recorded for this line"}</span>`;
               const note = editNote(seg);
               const edited = note
                 ? `<span class="edited" lang="hi">${esc(note)}</span><span class="muted recognised" lang="hi">पहचाना गया था · as first recognised: ${esc(seg.recognised ?? "")}</span>`
                 : "";
-              return `<li><span class="tag">Q${seg.q} · line ${line}</span><span class="text" lang="hi">${esc(scriptText(seg))}</span>${audio}${edited}</li>`;
+              return `<li><span class="tag">Q${esc(seg.q)} · line ${esc(line)}</span><span class="text" lang="hi">${esc(scriptText(seg))}</span>${audio}${edited}</li>`;
             })
             .join("")
         : `<li class="muted" lang="hi">उत्तर नहीं दिया · not answered</li>`;
-      return `<section><h2 lang="hi">प्रश्न ${q.n}. ${esc(q.text)}</h2><ol class="lines">${body}</ol></section>`;
+      return `<section><h2 lang="hi">प्रश्न ${esc(q.n)}. ${esc(q.text)}</h2><ol class="lines">${body}</ol></section>`;
     })
     .join("");
 
   const engines = live
     .map(
       ({ seg, line }) =>
-        `<tr><td>Q${seg.q} · line ${line}</td><td>${esc(seg.engine ?? "not recorded")}</td><td>${seg.writtenLater ? "yes, from its audio after the internet returned" : "no"}</td><td lang="hi">${esc(editNote(seg) ?? "no")}</td><td>${seg.audioOnly ? "audio only (no text)" : "text"}</td></tr>`,
+        `<tr><td>Q${esc(seg.q)} · line ${esc(line)}</td><td>${esc(seg.engine ?? "not recorded")}</td><td>${seg.writtenLater ? "yes, from its audio after the internet returned" : "no"}</td><td lang="hi">${esc(editNote(seg) ?? "no")}</td><td>${seg.audioOnly ? "audio only (no text)" : "text"}</td></tr>`,
     )
     .join("");
   const doubtful = live.flatMap(({ seg, line }) =>
     seg.flags.map(
       (f) =>
-        `<tr><td>Q${seg.q} · line ${line}</td><td lang="hi">${esc(f.word)}</td><td lang="hi">${esc(f.suggestion ?? "—")}</td><td>${FLAG_STATUS[f.status] ?? f.status}</td></tr>`,
+        `<tr><td>Q${esc(seg.q)} · line ${esc(line)}</td><td lang="hi">${esc(f.word)}</td><td lang="hi">${esc(f.suggestion ?? "—")}</td><td>${esc(FLAG_STATUS[f.status] ?? f.status)}</td></tr>`,
     ),
   );
   const log = state.log
-    .map((l) => `<tr><td>${esc(new Date(l.t).toLocaleTimeString("en-IN"))}</td><td>${l.kind}</td><td lang="hi">${esc(l.detail)}</td></tr>`)
+    .map((l) => `<tr><td>${esc(new Date(l.t).toLocaleTimeString("en-IN"))}</td><td>${esc(l.kind)}</td><td lang="hi">${esc(l.detail)}</td></tr>`)
     .join("");
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Answer script: ${esc(config.studentName)} · ${esc(config.testTitle)} · ${code}</title>
+<title>Answer script: ${esc(config.studentName)} · ${esc(config.testTitle)} · ${esc(code)}</title>
 <style>
 body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:900px;margin:0 auto;padding:24px;color:#1c1b19}
 [lang=hi]{font-family:"Noto Sans Devanagari","Mangal","Kohinoor Devanagari",system-ui,sans-serif}
@@ -160,9 +166,9 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}table.t td,table.t th
 <p class="muted">BolKe Likho · result file · written by the student by voice</p>
 <h1 lang="hi">उत्तर पुस्तिका · Answer script</h1>
 <table class="meta"><tr><th>Student</th><td lang="hi">${esc(config.studentName)}</td><th>Roll no.</th><td>${esc(config.rollNo || "—")}</td></tr>
-<tr><th>Test</th><td>${esc(config.testTitle)}</td><th>Time limit</th><td>${config.minutes} min</td></tr>
+<tr><th>Test</th><td>${esc(config.testTitle)}</td><th>Time limit</th><td>${esc(config.minutes)} min</td></tr>
 <tr><th>Started</th><td>${esc(time(state.startedAt))}</td><th>Submitted</th><td>${esc(time(state.submittedAt))}</td></tr></table>
-<p>Result code (write it on the attendance sheet):<br><span class="code" id="result-code">${code}</span></p>
+<p>Result code (write it on the attendance sheet):<br><span class="code" id="result-code">${esc(code)}</span></p>
 ${answered}
 <section class="how"><h2>How this answer was produced</h2>
 <ul>

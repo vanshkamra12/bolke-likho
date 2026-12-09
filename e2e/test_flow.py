@@ -1070,6 +1070,44 @@ def main():
               and "Chrome speech service confirmed" in log
               and "First words recognised after reconnecting" in log
               and "written later from its audio (बाद में लिखा गया)" in log, log[-1200:])
+        print("Hostile text typed by the teacher and said by the student")
+        dialogs = []
+        page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+        XSS_S = "<script>alert(1)</script>"
+        XSS_I = "<img src=x onerror=alert(1)>"
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        page.get_by_label("Student name").fill(f"{XSS_S} {XSS_I}")
+        page.get_by_label("Roll number").fill(XSS_I)
+        page.get_by_label("Test title").fill(XSS_S)
+        page.fill("#paper", f"1. {XSS_S} पहला प्रश्न\n2. {XSS_I} दूसरा प्रश्न")
+        page.fill("#glossary", f"{XSS_S}={XSS_I}")
+        page.click("text=Start exam")
+        time.sleep(1)
+        command("परीक्षा शुरू करो", "प्रश्न 1।")
+        dictate(f"उत्तर {XSS_I} और {XSS_S}", "प्रश्न 1 में लिख लिया")
+        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("हाँ जमा करो", "जमा हो गया")
+        check("hostile text: the app shows it as text, never as markup",
+              page.evaluate("document.querySelectorAll('img').length") == 0 and "<img src=x onerror=alert(1)>" in page.inner_text(".exam-app"))
+        page.click("text=Open answer script")
+        page.wait_for_selector("text=Answer script")
+        with page.expect_download() as dl:
+            page.click("text=Download result")
+        xpath = os.path.join(ART, "result-hostile.html")
+        dl.value.save_as(xpath)
+        xpage = ctx.new_page()
+        xpage.on("dialog", lambda d: (dialogs.append("file: " + d.message), d.dismiss()))
+        xpage.goto("file://" + xpath)
+        time.sleep(1.5)
+        got = xpage.evaluate("""() => ({ imgs: document.querySelectorAll('img').length, scripts: document.scripts.length,
+            onattrs: [...document.querySelectorAll('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith('on'))).length,
+            text: document.body.innerText.includes('<img src=x onerror=alert(1)>') && document.body.innerText.includes('<script>alert(1)</script>') })""")
+        check("result file opened in Chrome: no injected element, attribute or script, the text shown as text",
+              got == {"imgs": 0, "scripts": 2, "onattrs": 0, "text": True}, got)
+        check("no alert() ran, in the app or the result file", dialogs == [], dialogs)
+        xpage.close()
+
         print("Accuracy bench")
         page.goto(BASE + "/?bench")
         page.wait_for_selector("text=Accuracy bench")
