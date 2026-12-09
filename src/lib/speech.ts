@@ -514,8 +514,12 @@ export class SarvamEngine implements Engine {
 
 // ---- Microphone recorder (keeps every hold's audio for the teacher) -----------
 
-/** If the mic track dies (device unplugged), MediaRecorder may never fire 'stop'. */
-const RECORDER_STOP_TIMEOUT_MS = 1500;
+/**
+ * If the mic track dies (device unplugged), MediaRecorder may never fire 'stop'.
+ * Audio is collected in slices while she speaks, so even then almost all of it is kept.
+ */
+const RECORDER_STOP_TIMEOUT_MS = 3000;
+const RECORDER_SLICE_MS = 500;
 
 export class Recorder {
   private stream: MediaStream | null = null;
@@ -542,6 +546,14 @@ export class Recorder {
 
   get ready() {
     return Boolean(this.stream);
+  }
+
+  /** The microphone track ended (device change, OS): open it again before recording. */
+  async ensureLive(): Promise<void> {
+    const track = this.stream?.getAudioTracks()[0];
+    if (this.stream && track && track.readyState !== "ended") return;
+    this.close();
+    await this.init();
   }
 
   /**
@@ -597,10 +609,13 @@ export class Recorder {
         (t) => typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(t),
       );
       this.mr = type ? new MediaRecorder(this.stream, { mimeType: type }) : new MediaRecorder(this.stream);
+      const chunks = this.chunks;
       this.mr.ondataavailable = (e) => {
-        if (e.data.size) this.chunks.push(e.data);
+        if (e.data.size) chunks.push(e.data);
       };
-      this.mr.start();
+      // In slices, not one blob at the end: a stop that comes late or never still
+      // leaves her recording.
+      this.mr.start(RECORDER_SLICE_MS);
     } catch {
       this.mr = null;
     }

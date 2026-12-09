@@ -104,7 +104,7 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
               const audio = clip
                 ? `<audio id="${id}" controls preload="none" src="data:${esc(clip.type)};base64,${base64(clip.bytes)}"></audio>` +
                   `<a class="dl" href="#" data-audio="${id}" download="${esc(config.studentName)}-Q${seg.q}-line${line}.webm">Save clip</a>`
-                : `<span class="muted">no audio</span>`;
+                : `<span class="muted no-audio">${seg.hasAudio ? "audio missing from this laptop's storage" : "no audio was recorded for this line"}</span>`;
               return `<li><span class="tag">Q${seg.q} · line ${line}</span><span class="text" lang="hi">${esc(scriptText(seg))}</span>${audio}</li>`;
             })
             .join("")

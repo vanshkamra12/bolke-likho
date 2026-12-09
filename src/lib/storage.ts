@@ -70,20 +70,27 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+/** Run one request. A write resolves only once its transaction has committed. */
 async function withStore<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
   try {
     const db = await openDb();
     return await new Promise<T>((resolve, reject) => {
       const tx = db.transaction(STORE, mode);
       const req = fn(tx.objectStore(STORE));
-      req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
+      if (mode === "readonly") req.onsuccess = () => resolve(req.result);
+      else {
+        tx.oncomplete = () => resolve(req.result);
+        tx.onabort = () => reject(tx.error);
+      }
     });
   } catch {
     return undefined;
   }
 }
 
-export const saveAudio = (id: string, blob: Blob) => withStore("readwrite", (s) => s.put(blob, id));
+/** Save a line's clip; true once it is really stored. */
+export const saveAudio = async (id: string, blob: Blob): Promise<boolean> =>
+  (await withStore("readwrite", (s) => s.put(blob, id))) !== undefined;
 export const loadAudio = (id: string) => withStore<Blob>("readonly", (s) => s.get(id) as IDBRequest<Blob>);
 export const clearAudio = () => withStore("readwrite", (s) => s.clear());

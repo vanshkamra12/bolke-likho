@@ -749,6 +749,8 @@ export class ExamController {
     // A dictation that reaches the limit is ended and she is told; a command just ends.
     this.limitTimer = setTimeout(() => void this.endListen(kind === "dictate"), this.listenLimitMs(kind));
     if (kind === "dictate" && this.cloudMode()) this.watchForStuckSession();
+    await this.recorder.ensureLive().catch(() => {}); // a dead mic track would record nothing
+    if (this.listening !== kind) return; // ended while the mic was reopening
     this.recorder.start();
     await this.engine.start();
     if (this.listening === kind) beepListen(); // beep only once the mic is live
@@ -1231,13 +1233,17 @@ export class ExamController {
       audioOnly,
       engine: this.lineEngine || this.engineLabel(this.chrome?.mode, false),
     };
-    if (audio) await saveAudio(seg.id, audio);
+    // Saved means committed; one retry. Then the line says truthfully whether it has audio.
+    const saveFailed = Boolean(audio) && !(await saveAudio(seg.id, audio!)) && !(await saveAudio(seg.id, audio!));
+    if (saveFailed) seg.hasAudio = false;
     // Read the state again after the await: any commit meanwhile (a network change,
     // a reconnect check) replaces this.state, and a line added to the old object
     // would be lost.
     this.state.segments = [...this.state.segments, seg];
     const note = audioOnly ? ` (${audioOnlyNote})` : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
     this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note} [${seg.engine}]`);
+    if (saveFailed) this.log("error", `${this.lineLabel(seg)}: its audio could not be saved on this laptop`);
+    else if (!audio) this.log("error", `${this.lineLabel(seg)}: no audio was recorded for this line (the microphone recorder returned nothing)`);
     this.commit();
     return seg;
   }

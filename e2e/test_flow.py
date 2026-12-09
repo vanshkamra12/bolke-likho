@@ -809,6 +809,8 @@ def main():
         check("badge says offline", badge() == "ऑफ़लाइन", badge())
         dictate("ऑफ़लाइन लिखा दूसरा उत्तर", "प्रश्न 1 में लिख लिया")
         check("offline dictation used on-device recognition", last_mode() == "local", last_mode())
+        command("दूसरा को नया से बदलो", "ऐसी होगी: ऑफ़लाइन लिखा नया उत्तर")
+        command("हाँ", "बदल दिया: नया")
         command("प्रश्न दो पढ़ो", "प्रश्न 2।")
         check("offline command used on-device recognition", last_mode() == "local", last_mode())
 
@@ -856,6 +858,15 @@ def main():
         page.wait_for_selector("text=Answer script")
         tags = page.locator(".segs .tag").all_inner_texts()
         check("script marks the offline line", any("ऑफ़लाइन" in t for t in tags) and not all("ऑफ़लाइन" in t for t in tags), tags)
+        # Dictated offline (on-device), then edited by voice: the line keeps its recording.
+        with page.expect_download() as dl:
+            page.click("text=Download result")
+        rpath = os.path.join(ART, "result-offline.html")
+        dl.value.save_as(rpath)
+        rhtml = open(rpath, encoding="utf-8").read()
+        m = re.search(r'<span class="text" lang="hi">ऑफ़लाइन लिखा नया उत्तर</span>(.{0,200})', rhtml, re.S)
+        check("offline line edited by voice keeps its audio player in the result file",
+              m is not None and m.group(1).startswith("<audio "), m.group(1)[:120] if m else "line not found")
         log = page.inner_text(".log")
         check("log: engine switches and the retry",
               "Recognition: Chrome on-device (on-device Hindi: used for the whole exam)" in log

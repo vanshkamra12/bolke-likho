@@ -18,7 +18,7 @@ vi.mock("./voice", () => ({
   currentRate: () => 0.9,
 }));
 vi.mock("./storage", () => ({
-  saveAudio: vi.fn(() => Promise.resolve()),
+  saveAudio: vi.fn(() => Promise.resolve(true)),
   saveState: vi.fn(),
   loadAudio: vi.fn(async () => new Blob(["kept clip"])),
 }));
@@ -56,6 +56,7 @@ vi.mock("./speech", () => {
     static lvl = 0; // microphone level
     ready = true;
     init = vi.fn(async () => {});
+    ensureLive = vi.fn(async () => {});
     resume = vi.fn();
     close = vi.fn();
     start = vi.fn();
@@ -299,7 +300,7 @@ describe("listening by tapping keys", () => {
     const c = new ExamController(makeState());
     await listen(c, "dictate", "पौधे हरे होते हैं");
     expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome online, laptop (online|offline)$/);
-    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/\[Chrome online, laptop (online|offline)\]$/);
+    expect(c.snapshot().state.log.find((l) => l.kind === "dictation")?.detail).toMatch(/\[Chrome online, laptop (online|offline)\]$/);
   });
 
   it("speed commands change the app's voice, but not a screen reader's", async () => {
@@ -609,7 +610,7 @@ describe("online and offline recognition", () => {
     const storage = await import("./storage");
     vi.mocked(storage.saveAudio).mockImplementationOnce(async () => {
       c.networkChanged(false); // logs and saves (replaces the state object) mid-way
-      return undefined;
+      return true;
     });
     await listen(c, "dictate", "बीच में सेव हुआ उत्तर");
     expect(lines(c)).toEqual(["बीच में सेव हुआ उत्तर"]);
@@ -921,6 +922,49 @@ describe("after submit", () => {
     c.networkChanged(true);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(JSON.stringify(c.snapshot().state)).toBe(before);
+  });
+});
+
+describe("every dictated line keeps its recording", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("a line with audio keeps it after a voice edit", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    await listen(c, "dictate", "पौधे सूरत से भोजन बनाते हैं");
+    setClip(null);
+    await listen(c, "command", "भोजन को खाने से बदलो");
+    await listen(c, "command", "हाँ");
+    const seg = c.snapshot().state.segments[0];
+    expect(seg.words.join(" ")).toBe("पौधे सूरत से खाने बनाते हैं");
+    expect(seg.hasAudio).toBe(true);
+    const storage = await import("./storage");
+    expect(storage.saveAudio).toHaveBeenCalledWith(seg.id, CLIP);
+  });
+
+  it("a save that fails is retried once; if it still fails the teacher is told", async () => {
+    const storage = await import("./storage");
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    vi.mocked(storage.saveAudio).mockResolvedValueOnce(false); // first try fails, retry works
+    await listen(c, "dictate", "पहली");
+    expect(c.snapshot().state.segments[0].hasAudio).toBe(true);
+    vi.mocked(storage.saveAudio).mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    await listen(c, "dictate", "दूसरी");
+    expect(c.snapshot().state.segments[1].hasAudio).toBe(false);
+    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/Q1 line 2: its audio could not be saved/);
+  });
+
+  it("a line saved with no recording says so in the log", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "बिना रिकॉर्डिंग"); // the recorder returned nothing
+    expect(c.snapshot().state.segments[0].hasAudio).toBe(false);
+    expect(c.snapshot().state.log.at(-1)?.detail).toBe("Q1 line 1: no audio was recorded for this line (the microphone recorder returned nothing)");
   });
 });
 

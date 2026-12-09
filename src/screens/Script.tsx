@@ -180,7 +180,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
               <span className="seg-text" lang="hi">
                 {scriptText(s)}
               </span>
-              {s.hasAudio && <AudioClip id={s.id} />}
+              {s.hasAudio ? <AudioClip id={s.id} /> : <span className="hint no-audio">No audio was recorded for this line</span>}
             </li>
           ))}
         </ol>
