@@ -1,7 +1,8 @@
 // Teacher's answer script: print-ready (Save as PDF), plus each segment's audio
 // and a timestamped log so any doubtful line can be checked against her voice.
 import { useEffect, useState } from "react";
-import type { ExamState, Segment } from "../types";
+import type { ExamState } from "../types";
+import { audioList, buildResult, scriptText } from "../lib/result";
 import { loadAudio } from "../lib/storage";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
@@ -12,6 +13,17 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
   const { config } = state;
   // "New test" deletes the script and every clip, so it asks first.
   const [confirmNew, setConfirmNew] = useState(false);
+  const code = useResultCode(state);
+  const download = async () => {
+    const r = await buildResult(state, loadAudio);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+    a.download = r.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  };
   const live = state.segments.filter((s) => !s.deleted);
   const taken = state.startedAt && state.submittedAt ? fmtTaken(state.submittedAt - state.startedAt) : null;
   const openFlags = live.reduce((n, s) => n + s.flags.filter((f) => f.status === "open" || f.status === "unresolved").length, 0);
@@ -40,6 +52,9 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             <button type="button" className="secondary" onClick={() => setConfirmNew(true)}>
               New test
             </button>
+            <button type="button" className="secondary" onClick={() => void download()}>
+              Download result
+            </button>
             <button type="button" className="primary" onClick={() => window.print()}>
               Save as PDF / Print
             </button>
@@ -60,6 +75,9 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
           </p>
         </header>
 
+        <p className="result-line" lang="en">
+          Result code: <strong className="result-code">{code ?? "…"}</strong>
+        </p>
         <table className="meta" lang="en">
           <tbody>
             <tr>
@@ -195,24 +213,6 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
   );
 }
 
-/** Segments in paper order (by question, then as dictated), numbered within each question. */
-function audioList(live: Segment[]): { seg: Segment; line: number }[] {
-  const sorted = [...live].sort((a, b) => a.q - b.q || a.createdAt - b.createdAt);
-  return sorted.map((seg, i) => {
-    let line = 1;
-    for (let j = i - 1; j >= 0 && sorted[j].q === seg.q; j--) line++;
-    return { seg, line };
-  });
-}
-
-function scriptText(seg: Segment): string {
-  const open = new Set(seg.flags.filter((f) => f.status === "open" || f.status === "unresolved").map((f) => f.index));
-  return seg.words
-    .map((w, i) => (w === "\n" ? "\n" : open.has(i) ? `${w} [?]` : w))
-    .join(" ")
-    .replace(/ ?\n ?/g, "\n");
-}
-
 function AudioClip({ id }: { id: string }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
@@ -228,4 +228,17 @@ function AudioClip({ id }: { id: string }) {
     };
   }, [id]);
   return url ? <audio controls src={url} preload="none" /> : <span className="hint no-audio">Audio not available</span>;
+}
+
+/** The result code of this exam (computed from the answers, the log and every clip). */
+export function useResultCode(state: ExamState): string | null {
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void buildResult(state, loadAudio).then((r) => live && setCode(r.code));
+    return () => {
+      live = false;
+    };
+  }, [state]);
+  return code;
 }

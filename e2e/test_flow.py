@@ -9,6 +9,7 @@ Run:  npm run build && npm start   (in one terminal)
       python3 e2e/test_flow.py     (needs: pip install playwright)
 """
 
+import hashlib
 import http.client
 import json
 import os
@@ -626,11 +627,51 @@ def main():
         command("हाँ जमा करो", "जमा हो गया")
         dictate("और कुछ", "परीक्षा जमा हो चुकी है")
         check("Submitted panel scrolled into view", in_view(".done"))
+        end = time.time() + 5
+        while time.time() < end and not re.fullmatch(r"[0-9A-F]{8}", page.inner_text(".done .result-code")):
+            time.sleep(0.1)
+        submit_code = page.inner_text(".done .result-code")
+        check("at submit: an 8-character result code for the attendance sheet", re.fullmatch(r"[0-9A-F]{8}", submit_code) is not None, submit_code)
         page.screenshot(path=f"{ART}/4-submitted.png")
 
         print("Answer script")
         page.click("text=Open answer script")
         page.wait_for_selector("text=Answer script")
+        end = time.time() + 5
+        while time.time() < end and page.inner_text(".paper .result-code") != submit_code:
+            time.sleep(0.1)
+        check("script shows the same result code", page.inner_text(".paper .result-code") == submit_code, page.inner_text(".paper .result-code"))
+
+        # Download result: one self-contained HTML file.
+        with page.expect_download() as dl:
+            page.click("text=Download result")
+        name = dl.value.suggested_filename
+        path = os.path.join(ART, "result.html")
+        dl.value.save_as(path)
+        html = open(path, encoding="utf-8").read()
+        check("result file name carries the code", name.endswith(f"-{submit_code}.html"), name)
+        check("result file: code, answers, log, how it was produced",
+              f'id="result-code">{submit_code}<' in html and "1857 में मंगल पांडे ने विद्रोह शुरू किया।" in html
+              and "How this answer was produced" in html and "No AI rewrote" in html and "Exam started" in html)
+        check("result file: an embedded audio player per line", html.count("<audio ") >= 4 and "src=\"data:audio/" in html, html.count("<audio "))
+        check("result file never says tamper-proof", "tamper" not in html.lower())
+        record = re.search(r'<script type="application/json" id="bolke-record">(.*?)</script>', html, re.S).group(1)
+        canon = json.dumps(json.loads(record), ensure_ascii=False, separators=(",", ":"))
+        check("result code = first 8 of SHA-256 of the embedded record",
+              hashlib.sha256(canon.encode("utf-8")).hexdigest()[:8].upper() == submit_code)
+        # The file opened on its own (no server, no app): a clip plays in Chrome.
+        rpage = ctx.new_page()
+        rpage.goto("file://" + path)
+        played = rpage.evaluate("""() => new Promise((done) => {
+            const a = document.querySelector('audio');
+            a.muted = true;
+            a.onerror = () => done('error ' + (a.error && a.error.code));
+            a.ontimeupdate = () => { if (a.currentTime > 0.05) done('played'); };
+            a.play().catch((e) => done('play() failed: ' + e.name));
+            setTimeout(() => done('timeout'), 5000);
+        })""")
+        check("result file opened alone: a clip plays in Chrome", played == "played", played)
+        rpage.close()
         script = page.inner_text(".paper")
         check("script has Q2 answer verbatim", "1857 में मंगल पांडे ने विद्रोह शुरू किया।" in script, script[:300])
         check("restored segment is in the script", "दूसरा कारण चर्बी वाले कारतूस थे" in script)

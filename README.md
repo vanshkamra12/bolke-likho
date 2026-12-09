@@ -30,7 +30,7 @@ You can do all of this with your eyes closed. Every action gets a spoken reply.
 4. Press `Space`, dictate an answer, for example "1857 में मंगल पांडे ने विद्रोह शुरू किया पूर्ण विराम", and press `Space` again. The app replies "प्रश्न 2 में लिख लिया" (written in question 2).
 5. With `Enter`, try "आखिरी लाइन सुनाओ" (read my last line), "लाइन 1 सुनाओ" (read line 1), "इसे हटाओ" (delete this), "वापस लाओ" (bring it back) and "कितना समय बचा है" (how much time is left). `F2` says where you are.
 6. Say "उत्तर जमा करो" (submit). The app tells you which questions are answered and which are blank, and waits for "हाँ जमा करो" (yes, submit).
-7. Click **Open answer script (teacher)** to see the script, play each line's audio, and save it as a PDF.
+7. Click **Open answer script (teacher)** to see the script, play each line's audio, and save it as a PDF. **Download result** saves one HTML file with the script, every line's audio, the log and a "How this answer was produced" section; it opens on any laptop without the app. At submit the screen shows an 8-character **result code** (the start of a SHA-256 of the answers, the log and every clip) for the teacher to write on the attendance sheet: if the file is later changed, its code no longer matches.
 
 ## Voice commands
 

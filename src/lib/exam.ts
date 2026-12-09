@@ -174,6 +174,8 @@ export class ExamController {
   private recorder = new Recorder();
   private listeners = new Set<(s: Snapshot) => void>();
   private disposed = false;
+  /** Set at submit: nothing in the record changes after that (see commit()). */
+  private frozen = false;
 
   private listening: ListenKind | null = null;
   private listeningSince = 0;
@@ -264,12 +266,15 @@ export class ExamController {
 
   /** Autosave and re-render. The new top-level object lets React see the change. */
   private commit() {
+    // After submit the record is final: the result code is computed from it.
+    if (this.frozen) return this.emit();
     this.state = { ...this.state };
     saveState(this.state);
     this.emit();
   }
 
   private log(kind: LogEntry["kind"], detail: string) {
+    if (this.frozen) return;
     this.state.log = [...this.state.log, { t: Date.now(), kind, detail }];
   }
 
@@ -409,7 +414,7 @@ export class ExamController {
    */
   private async writeLate() {
     const c = this.chrome;
-    if (!c || this.lateBusy || this.net !== "online" || !this.lateQueue.length) return;
+    if (!c || this.frozen || this.lateBusy || this.net !== "online" || !this.lateQueue.length) return;
     this.lateBusy = true;
     let written = 0;
     try {
@@ -1405,6 +1410,9 @@ export class ExamController {
     this.clearPending();
     this.log("system", timeUp ? "Time up: submitted automatically" : "Submitted by the student");
     this.commit();
+    this.frozen = true;
+    this.stopProbe();
+    this.lateQueue = []; // no late write-up after submit: it would change the record
     this.say(timeUp ? SAY.timeUpSubmitted : SAY.submitted);
   }
 

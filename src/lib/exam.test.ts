@@ -903,3 +903,24 @@ describe("X को Y से बदलो", () => {
   });
 });
 
+describe("after submit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("the record is final: network changes and late write-ups do not change it", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "उत्तर");
+    await listen(c, "command", "उत्तर जमा करो");
+    await listen(c, "command", "हाँ जमा करो");
+    const before = JSON.stringify(c.snapshot().state);
+    c.networkChanged(false);
+    c.networkChanged(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(JSON.stringify(c.snapshot().state)).toBe(before);
+  });
+});
+

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type Connection, type ListenKind, type Snapshot } from "../lib/exam";
 import { stopSpeaking } from "../lib/voice";
+import { useResultCode } from "./Script";
 
 /**
  * The exam keys. Space (by `code` or `key`: some layouts report only one) starts
@@ -282,6 +283,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             <p lang="hi">
               जमा हो गया <span lang="en">· Submitted</span>
             </p>
+            <ResultCode state={state} />
             <button type="button" className="primary" onClick={() => onOpenScript(state)}>
               Open answer script (teacher) →
             </button>
@@ -351,3 +353,14 @@ function SegmentView({ seg, index }: { seg: Segment; index: number }) {
     </p>
   );
 }
+
+/** Shown at submit: the short code the teacher writes on the attendance sheet. */
+function ResultCode({ state }: { state: ExamState }) {
+  const code = useResultCode(state);
+  return (
+    <p className="done-code" lang="en">
+      Result code: <strong className="result-code">{code ?? "…"}</strong> · write it on the attendance sheet next to her name.
+    </p>
+  );
+}
+

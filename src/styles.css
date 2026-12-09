@@ -107,6 +107,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 }
 .test-out.idle { color: var(--muted); background: transparent; border-style: dashed; }
 .engine { margin-top: 4px; }
+.result-code { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.1em; font-size: 1.15em; }
+.done-code { font-family: var(--sans); font-size: 20px; color: #f2f2f2; }
+.result-line { margin: 0 0 8px; text-align: right; font-size: 15px; }
 .start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid #b26a00; background: #fff6e5; color: #5c3800; font-size: 15px; }
 .offline-status.ok { color: var(--ok); font-weight: 600; }
 .voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
