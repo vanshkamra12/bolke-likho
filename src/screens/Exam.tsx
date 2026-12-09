@@ -2,7 +2,7 @@
 // the large high-contrast display is a mirror for low-vision students.
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
-import { ExamController, type ListenKind, type Snapshot } from "../lib/exam";
+import { ExamController, type Connection, type ListenKind, type Snapshot } from "../lib/exam";
 import { stopSpeaking } from "../lib/voice";
 
 /**
@@ -18,6 +18,14 @@ function kindOf(e: KeyboardEvent): ListenKind | null {
 const hasModifier = (e: KeyboardEvent) => e.ctrlKey || e.metaKey || e.altKey;
 /** Modifier keys pressed on their own (Ctrl stops the screen reader): the app ignores them. */
 const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock", "Fn", "OS"]);
+
+/** The connection badge: what is writing her answer right now. */
+const BADGE: Record<Connection, string> = { online: "ऑनलाइन", device: "ऑफ़लाइन", audio: "इंटरनेट नहीं · आवाज़ सुरक्षित" };
+const BADGE_TITLE: Record<Connection, string> = {
+  online: "Online: Chrome speech recognition",
+  device: "No internet: Chrome's on-device Hindi is writing",
+  audio: "No internet and no offline Hindi: her audio is kept for later",
+};
 
 /** Always on the page, so screen readers watch it before anything is written to it. */
 const SrLive = () => <div id="sr-live" className="sr-only" aria-live="polite" aria-atomic="true" lang="hi" />;
@@ -144,7 +152,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, engineMode } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -174,11 +182,9 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             <span lang="hi">{state.config.studentName}</span>
             <span className="exam-title">{state.config.testTitle}</span>
           </div>
-          {engineMode && (
-            <span className={`net-badge ${engineMode}`} lang="hi" title={engineMode === "offline" ? "Chrome on-device Hindi" : "Chrome online"}>
-              {engineMode === "offline" ? "ऑफ़लाइन" : "ऑनलाइन"}
-            </span>
-          )}
+          <span className={`net-badge ${connection}`} lang="hi" title={BADGE_TITLE[connection]}>
+            {BADGE[connection]}
+          </span>
           <div className="timer-box" aria-hidden>
             <span className="timer-label" lang="hi">
               समय बचा

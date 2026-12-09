@@ -44,6 +44,7 @@ import {
 
 /** Space starts and ends a dictation; Enter starts a command, which ends by itself. */
 export type ListenKind = "dictate" | "command";
+export type Connection = "online" | "device" | "audio";
 
 /** What the app is waiting for her to answer. */
 type Pending =
@@ -65,8 +66,11 @@ export interface Snapshot {
   waitingFor: string | null;
   /** What the recogniser heard when the app said "समझ नहीं आया", for the screen. */
   heardUnclear: string;
-  /** Chrome recognition mode for the badge; null with Sarvam. */
-  engineMode: ChromeMode | null;
+  /**
+   * For the badge: "online"; "device" (no internet, Chrome's on-device engine is
+   * writing); "audio" (no internet and no on-device engine: her audio is kept).
+   */
+  connection: Connection;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -118,6 +122,8 @@ export class ExamController {
   /** Offline mode was chosen after a network error, not because the laptop went offline. */
   private offlineByError = false;
   private modeSince = 0;
+  /** Whether recognition can reach the internet, as far as the app knows. */
+  private net: "online" | "offline" = typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online";
   /** The engine that wrote the line being saved, for the teacher's log. */
   private lineEngine = "";
   private recorder = new Recorder();
@@ -197,7 +203,7 @@ export class ExamController {
       needsResume: this.needsResume,
       waitingFor: this.pending ? this.pending.kind : null,
       heardUnclear: this.heardUnclear,
-      engineMode: this.chrome?.mode ?? null,
+      connection: this.net === "online" ? "online" : this.chrome?.mode === "offline" ? "device" : "audio",
     };
   }
 
@@ -272,6 +278,7 @@ export class ExamController {
 
   /** Switch recognition with the network: offline mode when it goes, online when it is back. */
   networkChanged(online: boolean) {
+    this.net = online ? "online" : "offline";
     this.log("system", online ? "Laptop back online" : "Laptop went offline");
     this.commit();
     this.offlineByError = false;
@@ -331,6 +338,7 @@ export class ExamController {
     if (other === "online" && typeof navigator !== "undefined" && navigator.onLine === false) return first;
     if (first.error === "network" && used === "online") {
       this.offlineByError = true;
+      this.net = "offline";
       this.applyMode("offline", "network error", true); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
     }
     // The replay takes as long as her clip: tell her, so she is not left in silence.
@@ -424,6 +432,7 @@ export class ExamController {
       Date.now() - this.modeSince > ONLINE_PROBE_MS
     ) {
       this.offlineByError = false;
+      this.net = "online";
       this.applyMode("online", "trying online again", false);
     }
     this.listening = kind;

@@ -239,7 +239,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 
 .net-badge { margin-left: auto; padding: 4px 12px; border-radius: 999px; font-size: 18px; border: 2px solid currentColor; }
 .net-badge.online { color: #8fd18f; }
-.net-badge.offline { color: #ffb74d; }
+.net-badge.device { color: #ffb74d; }
+.net-badge.audio { color: #ff8a80; }
 .heard { margin-top: -10px; font-family: var(--sans); font-size: 16px; color: #b0b0b0; }
 .heard span { font-family: var(--deva); color: #e2e2e2; }
 .legend { margin-top: auto; border-top: 1px solid #333; padding-top: 14px; color: #a3a3a3; font-size: 15px; }

@@ -504,9 +504,12 @@ def main():
         ctx.set_offline(True)
         check("offline without offline Hindi: 'इंटरनेट गया, आपकी आवाज़ सुरक्षित है'",
               wait_spoken("इंटरनेट गया, आपकी आवाज़ सुरक्षित है") and "ऑफ़लाइन मोड" not in spoken(), spoken())
+        check("badge without offline Hindi: 'इंटरनेट नहीं · आवाज़ सुरक्षित'",
+              page.inner_text(".net-badge") == "इंटरनेट नहीं · आवाज़ सुरक्षित", page.inner_text(".net-badge"))
         dictate("बिना इंटरनेट लिखी लाइन", "प्रश्न 1 में लिख लिया")
         ctx.set_offline(False)
         time.sleep(0.3)
+        check("badge back to 'ऑनलाइन'", page.inner_text(".net-badge") == "ऑनलाइन", page.inner_text(".net-badge"))
         command("इसे हटाओ", "हटा दिया: बिना इंटरनेट")
         command("लाइन 2 मत हटाओ", "समझ नहीं आया")
 

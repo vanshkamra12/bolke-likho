@@ -320,7 +320,7 @@ describe("online and offline recognition", () => {
     const c = new ExamController(makeState());
     c.networkChanged(false);
     expect(engine().setMode).toHaveBeenLastCalledWith("offline");
-    expect(c.snapshot().engineMode).toBe("offline");
+    expect(c.snapshot().connection).toBe("device");
     expect(spoken().at(-1)).toBe("इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।");
     await listen(c, "dictate", "बिना इंटरनेट का उत्तर");
     await listen(c, "command", "अगला प्रश्न");
@@ -329,7 +329,7 @@ describe("online and offline recognition", () => {
 
     c.networkChanged(true);
     expect(engine().setMode).toHaveBeenLastCalledWith("online");
-    expect(c.snapshot().engineMode).toBe("online");
+    expect(c.snapshot().connection).toBe("online");
     expect(spoken().at(-1)).toBe("इंटरनेट वापस आ गया।");
     await listen(c, "dictate", "इंटरनेट वाला उत्तर");
     await listen(c, "command", "उत्तर जमा करो");
@@ -345,6 +345,7 @@ describe("online and offline recognition", () => {
     c.networkChanged(false);
     expect(engine().setMode).toHaveBeenLastCalledWith("online"); // still a fresh recogniser
     expect(spoken().at(-1)).toBe("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।");
+    expect(c.snapshot().connection).toBe("audio"); // badge: इंटरनेट नहीं · आवाज़ सुरक्षित
     setClip(CLIP);
     await c.toggle("dictate");
     await vi.advanceTimersByTimeAsync(2000);
