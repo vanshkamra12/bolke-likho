@@ -260,6 +260,11 @@ def main():
         check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
         check("key-terms hint warns against answer keywords", "not answer keywords" in page.inner_text(".setup"))
+        # The paper dictated as one paragraph (Wispr Flow): split into questions. The whole
+        # exam below runs on this paper.
+        check("Setup tip: write the paper by voice with Wispr Flow", "Write the paper by voice with Wispr Flow" in page.inner_text(".setup"))
+        page.fill("#paper", "प्रश्न एक प्रकाश संश्लेषण क्या है? प्रश्न दो 1857 के विद्रोह के दो कारण लिखिए। प्रश्न तीन GDP से आप क्या समझते हैं?")
+        check("one dictated paragraph -> 3 questions", page.inner_text(".count") == "3 questions found", page.inner_text(".count"))
         page.fill("input[type=number]", "")
         check("empty time limit disables Start with a hint",
               page.is_disabled("text=Start exam") and "1 to 180 minutes" in page.inner_text(".setup"))

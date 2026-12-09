@@ -1,0 +1,33 @@
+# Build log
+
+What the team built for the finale, in order. Facts only: dates and times are from the git history, and test numbers are from the runs recorded in each commit.
+
+## 9 Dec 2026
+
+Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/finale/BUILD_PLAN.md` and, from 9 Dec afternoon, its "Plan v2 (panel-approved, 9 Dec)".
+
+**8 Dec (afternoon and evening)**
+- 13:34: finale build plan added (`docs/finale/`).
+- 13:45 Phase 1: exam area takes focus, stuck keys can't keep the mic open, failed recognition keeps her audio, "New test" asks first, a damaged save opens Setup, "मत हटाओ" no longer deletes.
+- 14:06 Phase 2: tap Space / tap Enter instead of holding keys (Ctrl is left to screen readers), F2 "where am I", Screen-reader mode, no app speech while the mic is open, "लाइन N सुनाओ / हटाओ", speed commands.
+- 17:58: a हाँ/नहीं said with Space answers the open question; a command said with Space is asked about.
+
+**9 Dec**
+- 01:04: number words (one…twenty, नाइन…), a bare "लाइन N" is asked about, garbled key terms ("क्लोरओपीहेन" for "क्लोरोफिल") are offered for confirmation, "Chrome heard" shown when a command is not understood.
+- 01:51 Phase 4: the app picks online or on-device Chrome recognition itself; 02:12: it never downloads Chrome's Hindi pack by itself.
+- 12:56 to 14:56: the badge shows what really wrote the text; after the internet returns, nothing switches until a real request and a speech-service check pass; audio kept offline is written later; with on-device Hindi known to work it is used for the whole exam; a data-loss race in saving lines fixed.
+- 17:24: Setup step "Enable offline Hindi"; online mode recreates a recogniser that returns nothing. All of the above pushed to `origin/finale`.
+- 17:24: Plan v2 written into the build plan.
+- 17:32 Plan v2 item 1: "X को Y से बदलो" with read-back and confirmation.
+- 17:48 Plan v2 item 2: the result file (script, audio per line, log, how it was produced) and the 8-character result code.
+- Plan v2 item 3: a question paper dictated as one paragraph is split into questions; Setup tip for writing the paper by voice with Wispr Flow.
+
+**Hand checks done by the team (Mac, Chrome 158)**
+- Offline gate (8 Dec): Chrome's on-device Hindi transcribed "प्रश्न दो लिखो" with Wi-Fi off.
+- Part B (9 Dec): after "Install offline Hindi" on localhost, the badge was ऑफ़लाइन from the start and dictation was written with Wi-Fi on, off, and right after it came back.
+
+**Not done yet:** no test with blind students; no accuracy measurement (the bench is Plan v2 item 6); no NVDA test on Windows.
+
+### How we used Wispr Flow while building
+
+_Team: write here only what really happened (for example, which prompts or notes you dictated with Flow, and on which day). Leave it empty rather than estimate. Wispr Flow has no public API, and the app does not integrate with Flow beyond Flow typing into the question-paper box like a keyboard._

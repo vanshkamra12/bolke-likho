@@ -167,6 +167,40 @@ describe("doubtful words", () => {
     ]);
   });
 
+  it("splits a paper dictated as one paragraph at its question markers (Wispr Flow)", () => {
+    const flow = parseQuestions(
+      "प्रश्न एक प्रकाश संश्लेषण क्या है? प्रश्न दो 1857 के विद्रोह के दो कारण लिखिए। प्रश्न तीन GDP से आप क्या समझते हैं?",
+    );
+    expect(flow).toEqual([
+      { n: 1, text: "प्रकाश संश्लेषण क्या है?" },
+      { n: 2, text: "1857 के विद्रोह के दो कारण लिखिए।" },
+      { n: 3, text: "GDP से आप क्या समझते हैं?" },
+    ]);
+    expect(parseQuestions("1. प्रकाश संश्लेषण क्या है? 2. 1857 के दो कारण लिखिए। 3) GDP क्या है?").map((q) => q.text)).toEqual([
+      "प्रकाश संश्लेषण क्या है?",
+      "1857 के दो कारण लिखिए।",
+      "GDP क्या है?",
+    ]);
+    expect(parseQuestions("प्रश्न संख्या 1: पहला सवाल। प्रश्न संख्या 2: दूसरा सवाल।").map((q) => q.text)).toEqual(["पहला सवाल।", "दूसरा सवाल।"]);
+    expect(parseQuestions("Question one: what is GDP? Question two: name two rivers.").map((q) => q.text)).toEqual([
+      "what is GDP?",
+      "name two rivers.",
+    ]);
+    expect(parseQuestions("प्रश्न 1 पानी के दो उपयोग लिखिए प्रश्न 2 हवा क्या है").length).toBe(2);
+  });
+
+  it("a number inside a question never splits it; one marker alone changes nothing", () => {
+    // "दो" (two) and "2." are not markers unless they come in order after a question word.
+    expect(parseQuestions("प्रश्न एक विद्रोह के दो कारण लिखिए और 2 उदाहरण दीजिए। प्रश्न दो भारत की राजधानी क्या है?")).toEqual([
+      { n: 1, text: "विद्रोह के दो कारण लिखिए और 2 उदाहरण दीजिए।" },
+      { n: 2, text: "भारत की राजधानी क्या है?" },
+    ]);
+    expect(parseQuestions("प्रश्न एक: पूरा प्रश्न एक ही लाइन में").map((q) => q.text)).toEqual(["पूरा प्रश्न एक ही लाइन में"]);
+    expect(parseQuestions("यह प्रश्न एक ही है").map((q) => q.text)).toEqual(["यह प्रश्न एक ही है"]); // marker not at the start
+    // An ordinary typed paper, one question per line, is unchanged.
+    expect(parseQuestions("प्रकाश संश्लेषण क्या है?\n1857 के दो कारण लिखिए।").length).toBe(2);
+  });
+
   it("trusts words from the paper and glossary", () => {
     expect(findFlags("1857 में विद्रोह हुआ GDP बढ़ा क्लोरोफिल हरा है".split(" "), questions, glossary)).toHaveLength(0);
   });

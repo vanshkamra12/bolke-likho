@@ -209,7 +209,12 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
           </section>
 
           <section className="card step" aria-labelledby="step2">
-            <StepHead n={2} id="step2" title="Question paper" sub="One question per line. A demo paper is preloaded." />
+            <StepHead
+              n={2}
+              id="step2"
+              title="Question paper"
+              sub="One question per line, or one paragraph with “प्रश्न एक … प्रश्न दो …”. A demo paper is preloaded."
+            />
             <div className="field">
               <div className="field-head">
                 <label htmlFor="paper">Questions</label>
@@ -218,6 +223,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 </span>
               </div>
               <textarea id="paper" rows={5} value={paper} onChange={(e) => setPaper(e.target.value)} lang="hi" />
+              <p className="hint flow-tip">
+                <strong>Write the paper by voice with Wispr Flow.</strong> Click in the box, hold Flow&apos;s key (Fn on a Mac, Ctrl+Win on
+                Windows) and say <span lang="hi">“प्रश्न एक … प्रश्न दो …”</span>: the questions are split for you. In Flow, choose Hindi, and set
+                Auto cleanup to None so your words are typed exactly as you say them.
+              </p>
             </div>
             <div className="field">
               <div className="field-head">

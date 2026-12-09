@@ -1,7 +1,7 @@
 // Doubtful-word detection. Flags are only ever SUGGESTIONS for the student
 // to confirm; nothing is changed in her answer unless she says "हाँ".
 import type { Flag, GlossaryTerm, Question } from "../types";
-import { bareWord, editDistance, hasDigit, hasLatin, normalizeForMatch } from "./text";
+import { asciiDigits, bareWord, editDistance, hasDigit, hasLatin, normalizeForMatch, parseNumberToken } from "./text";
 
 export const MAX_FLAGS_PER_SEGMENT = 3;
 
@@ -109,11 +109,68 @@ export function parseGlossary(text: string): GlossaryTerm[] {
     .map(([english, hindi]) => ({ english: english.trim(), hindi: hindi.trim() }));
 }
 
+const QUESTION_WORDS = new Set(["प्रश्न", "सवाल", "question", "क्वेश्चन", "q", "प्र"].map(normalizeForMatch));
+
 /**
- * Parse the question paper: one question per line, optional leading number.
- * A line that is only a number ("4.") is dropped, so it never becomes an empty question.
+ * Question markers in sequence: "प्रश्न एक" / "प्रश्न 1" / "प्रश्न संख्या 1" / "सवाल दो" /
+ * "question 3" / "Q4" / "प्रश्न1", or "1." / "2)" (anywhere), or a bare number at the
+ * start of a line. A marker counts only if its number is the next one (1, 2, 3…),
+ * so "दो कारण" inside a question never splits it. Returns [start, end) token spans.
+ */
+function questionMarkers(tokens: string[], lineStarts: Set<number>): { start: number; end: number }[] {
+  const found: { start: number; end: number }[] = [];
+  let next = 1;
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = tokens[i];
+    const t = normalizeForMatch(raw);
+    let n: number | null = null;
+    let end = i + 1;
+    const glued = asciiDigits(raw).match(/^(?:q|प्रश्न|प्र)\.?(\d{1,2})[.):।-]?$/i);
+    if (glued) n = Number(glued[1]);
+    else if (QUESTION_WORDS.has(t) && i + 1 < tokens.length && !lineStarts.has(i + 1)) {
+      // "प्रश्न 2" on one line; a number starting the next line is a marker of its own.
+      let j = i + 1;
+      if (normalizeForMatch(tokens[j]) === normalizeForMatch("संख्या") || /^(no|number|नंबर)\.?$/i.test(tokens[j])) j++;
+      if (j < tokens.length && !lineStarts.has(j)) {
+        n = parseNumberToken(tokens[j].replace(/[.):।,-]+$/, ""));
+        end = j + 1;
+      }
+    } else {
+      const num = asciiDigits(raw).match(/^(\d{1,2})([.):-])?$/);
+      if (num && (num[2] || lineStarts.has(i))) n = Number(num[1]);
+    }
+    if (n === next) {
+      found.push({ start: i, end });
+      next++;
+      i = end - 1;
+    }
+  }
+  return found;
+}
+
+/**
+ * Parse the question paper. Usually one question per line, optional leading
+ * number; a line that is only a number ("4.") is dropped. A paper dictated as one
+ * paragraph (Wispr Flow, or "Light" cleanup merging lines) is split at its
+ * question markers instead: "प्रश्न एक … प्रश्न दो …", "1. … 2. …".
  */
 export function parseQuestions(text: string): Question[] {
+  const tokens: string[] = [];
+  const lineStarts = new Set<number>();
+  for (const line of text.split("\n")) {
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    if (words.length) lineStarts.add(tokens.length);
+    tokens.push(...words);
+  }
+  const markers = questionMarkers(tokens, lineStarts);
+  // Two or more markers; or a one-line paper that starts with its only marker.
+  if (markers.length >= 2 || (markers.length === 1 && markers[0].start === 0 && lineStarts.size === 1)) {
+    return markers
+      .map((m, k) => tokens.slice(m.end, k + 1 < markers.length ? markers[k + 1].start : tokens.length).join(" "))
+      .map((q) => q.replace(/^[\s:.\-।)]+/, "").trim())
+      .filter(Boolean)
+      .map((q, i) => ({ n: i + 1, text: q }));
+  }
   return text
     .split("\n")
     .map((l) => l.trim().replace(/^(\d+|[०-९]+)\s*([.)\-:]\s*|$)/, "").trim())

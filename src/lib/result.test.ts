@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { ExamState } from "../types";
 import { buildResult } from "./result";
@@ -76,7 +75,9 @@ describe("result file", () => {
     const r = await buildResult(exam(), load);
     const embedded = r.html.match(/<script type="application\/json" id="bolke-record">(.*?)<\/script>/s)![1];
     const record = JSON.stringify(JSON.parse(embedded));
-    expect(createHash("sha256").update(record).digest("hex").slice(0, 8).toUpperCase()).toBe(r.code);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(record)));
+    const hex = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+    expect(hex.slice(0, 8).toUpperCase()).toBe(r.code);
   });
 
   it("the same exam gives the same code; any changed word, log entry or audio clip changes it", async () => {
