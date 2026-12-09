@@ -10,10 +10,18 @@ export function ttsSupported(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window;
 }
 
+/** The voice list has been read (or waited for), so a missing Hindi voice is really missing. */
+let voicesChecked = false;
+const DEVANAGARI = /[\u0900-\u097F]/;
+
 /** Pick a Hindi voice, preferring a local (offline) one. */
 export function loadVoices(): Promise<SpeechSynthesisVoice | null> {
   if (!ttsSupported()) return Promise.resolve(null);
-  return new Promise((resolve) => {
+  return new Promise((done) => {
+    const resolve = (v: SpeechSynthesisVoice | null) => {
+      voicesChecked = true;
+      done(v);
+    };
     const pick = () => {
       const voices = speechSynthesis.getVoices();
       const hindi = voices.filter((v) => v.lang.toLowerCase().replace("_", "-").startsWith("hi"));
@@ -36,6 +44,11 @@ export function loadVoices(): Promise<SpeechSynthesisVoice | null> {
 
 export function hasHindiVoice() {
   return Boolean(hindiVoice);
+}
+
+/** The voice list is known and has no Hindi voice: Hindi replies are not spoken. */
+export function hindiVoiceMissing() {
+  return voicesChecked && !hindiVoice;
 }
 
 // Replies go into a queue that plays in order. Any key press clears it, so the
@@ -178,7 +191,10 @@ async function pump() {
   while (queue.length) {
     const item = queue.shift()!;
     const token = speakToken;
+    if (!voicesChecked) await loadVoices();
     for (const part of splitForSpeech(item.text)) {
+      // Never read Hindi with an English voice: without a Hindi voice, stay silent.
+      if (!hindiVoice && DEVANAGARI.test(part)) continue;
       // Chrome sometimes silently drops a speak() issued right after cancel()
       // (e.g. "परीक्षा जमा हो चुकी है" straight after a key press). A short gap avoids it.
       const sinceCancel = performance.now() - lastCancel;

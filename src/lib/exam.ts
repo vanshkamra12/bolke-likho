@@ -89,6 +89,8 @@ export interface Snapshot {
    * writing); "audio" (no internet and no on-device engine: her audio is kept).
    */
   connection: Connection;
+  /** Self-voicing with no Hindi voice: the app is silent; warn the teacher. */
+  voiceMissing: boolean;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -141,6 +143,8 @@ export class ExamController {
   private chrome: ChromeEngine | null = null;
   /** A mode change that waits for the listen in progress to finish. */
   private pendingMode: { mode: ChromeMode; reason: string; announce: Announce } | null = null;
+  /** No Hindi voice for self-voicing: the exam screen shows a teacher warning. */
+  private voiceMissing = false;
   /** Chrome refused explicit on-device mode on this page (or it is broken): use its default. */
   private explicitRefused = false;
   /** Proof that Chrome's default mode used the on-device model by itself while offline. */
@@ -256,6 +260,7 @@ export class ExamController {
       waitingFor: this.pending ? this.pending.kind : null,
       heardUnclear: this.heardUnclear,
       connection: this.connection(),
+      voiceMissing: this.voiceMissing,
     };
   }
 
@@ -306,7 +311,14 @@ export class ExamController {
   async open() {
     // The timer runs even if the mic fails, so the clock never silently stops.
     this.timer = window.setInterval(() => this.tick(), 1000);
-    void loadVoices(); // after a reload Setup never ran, so pick the Hindi voice here
+    // After a reload Setup never ran, so pick the Hindi voice here. Without one the
+    // app stays silent rather than read Hindi with an English voice: tell the teacher.
+    void loadVoices().then((v) => {
+      if (v || this.disposed || this.state.config.voiceMode === "screenreader") return;
+      this.voiceMissing = true;
+      this.log("system", "No Hindi voice on this computer: the app does not speak (it would read Hindi in an English voice)");
+      this.commit();
+    });
     window.addEventListener("online", this.onNetwork);
     window.addEventListener("offline", this.onNetwork);
     void this.prepareOffline();

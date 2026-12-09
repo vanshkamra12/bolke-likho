@@ -154,7 +154,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -197,6 +197,12 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </div>
         </header>
 
+        {voiceMissing && (
+          <div className="banner voice-missing" role="alert">
+            Teacher: this computer has no Hindi voice, so the app will not speak. Install one (steps in Setup) and restart Chrome, or use
+            Screen-reader mode. <span lang="hi">· हिंदी आवाज़ नहीं है</span>
+          </div>
+        )}
         {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}
 
         {state.status === "ready" && !needsResume && (

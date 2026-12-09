@@ -106,9 +106,11 @@ window.webkitSpeechRecognition = FakeRecognition;
 class FakeUtterance { constructor(text) { this.text = text; } }
 window.SpeechSynthesisUtterance = FakeUtterance;
 const voice = { lang: "hi-IN", name: "Fake Hindi", localService: true, voiceURI: "fake", default: true };
+const enVoice = { lang: "en-US", name: "Fake English", localService: true, voiceURI: "fake-en", default: true };
 Object.defineProperty(window, "speechSynthesis", { value: {
   speaking: false,
-  getVoices: () => [voice],
+  // sessionStorage.__noHindi = "1": a computer with only an English voice.
+  getVoices: () => { let none = false; try { none = sessionStorage.__noHindi === "1"; } catch (e) {} return none ? [enVoice] : [voice]; },
   speak(u) {
     if (u.text.trim()) { window.__spoken.push(u.text); window.__rates.push([u.text, u.rate]); }
     this._cur = u;
@@ -913,6 +915,31 @@ def main():
               and "Chrome refused explicit on-device recognition here" in log, log[-1200:])
         tags = page.locator(".segs .tag").all_inner_texts()
         check("(b) script marks the offline lines", sum("ऑफ़लाइन" in t for t in tags) == 3, tags)
+
+        print("No Hindi voice on this computer")
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        page.evaluate("sessionStorage.__noHindi = '1'")
+        page.reload()
+        page.wait_for_selector("text=Start exam")
+        time.sleep(0.5)
+        checks_text = page.inner_text(".checks")
+        check("Setup: no Hindi voice warns, with Windows and Mac steps",
+              "the app will stay silent rather than read Hindi in an English voice" in checks_text
+              and "Add voices" in checks_text and "Spoken Content" in checks_text, checks_text[-500:])
+        reset_spoken()
+        page.click("text=Start exam")
+        page.wait_for_selector(".voice-missing", timeout=5000)
+        check("exam: teacher banner for the missing Hindi voice", "no Hindi voice" in page.inner_text(".voice-missing"))
+        give_command("परीक्षा शुरू करो")
+        time.sleep(2.5)
+        check("no Hindi voice: nothing is spoken in an English voice", spoken() == "", spoken())
+        check("…but the reply is still on screen", "3 प्रश्न, 10 मिनट" in page.inner_text(".spoken") or "प्रश्न 1।" in page.inner_text(".spoken"),
+              page.inner_text(".spoken"))
+        speak_answer("बिना आवाज़ के भी लिखा गया")
+        time.sleep(1.5)
+        check("no Hindi voice: dictation still written", "बिना आवाज़ के भी लिखा गया" in page.inner_text(".answer"))
+        page.evaluate("sessionStorage.removeItem('__noHindi')")
 
         print("Back online before the internet really works (no offline Hindi)")
         page.goto(BASE + "/?reset")

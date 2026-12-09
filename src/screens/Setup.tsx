@@ -375,7 +375,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 />
                 <Check ok={checks.speech} label="Speech recognition available" fix="Open this page in Google Chrome or Microsoft Edge on a laptop." />
                 <Check ok={checks.secure} label="Microphone allowed on this address" fix="Open it as http://localhost:3000 (not an IP address) or over https." />
-                <Check ok={checks.hindiVoice} label="Hindi voice for reading aloud" fix="No Hindi voice found; the default voice will be used. Chrome on Windows/Mac includes one." />
+                <Check
+                  ok={checks.hindiVoice}
+                  label="Hindi voice for reading aloud"
+                  fix="No Hindi voice: the app will stay silent rather than read Hindi in an English voice. Windows: Settings → Time & language → Speech → Add voices → Hindi (India). Mac: System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha. Then quit and reopen Chrome. Or choose Screen-reader mode below with a Hindi screen-reader voice."
+                />
                 <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
               </div>
             ) : (
