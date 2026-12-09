@@ -107,6 +107,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 }
 .test-out.idle { color: var(--muted); background: transparent; border-style: dashed; }
 .engine { margin-top: 4px; }
+.start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid #b26a00; background: #fff6e5; color: #5c3800; font-size: 15px; }
+.offline-status.ok { color: var(--ok); font-weight: 600; }
 .voice-mode { border: 0; padding: 0; margin: 16px 0 0; display: grid; gap: 8px; }
 .voice-mode legend { font-weight: 600; margin-bottom: 4px; }
 .voice-mode label { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }

@@ -255,27 +255,6 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 </div>
               )}
             </div>
-            <div className="test">
-              <button
-                type="button"
-                className="secondary"
-                onClick={installOffline}
-                disabled={offline === "installing" || offline === "unsupported" || offline === "available"}
-              >
-                Install offline Hindi (one time, about 60 MB if not already on this laptop)
-              </button>
-              <span className="test-out offline-status" role="status">
-                {offline === "available"
-                  ? "Offline Hindi ready. If the internet drops, the app switches to it by itself. To check: turn Wi-Fi off and run the Speech test."
-                  : offline === "installing"
-                    ? "Installing… (about 60 MB the first time)"
-                    : offline === "unsupported"
-                      ? "This browser has no offline Hindi. Without internet, her audio is kept but not written."
-                      : offline === "failed"
-                        ? "Could not install offline Hindi. Check the internet connection and try again."
-                        : "Click Install offline Hindi once on this laptop to enable offline mode."}
-              </span>
-            </div>
             <label className="engine">
               Speech engine
               <select value={engine} onChange={(e) => setEngine(e.target.value as EngineKind)}>
@@ -311,8 +290,38 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
             </fieldset>
           </section>
 
-          <section className="card step start" aria-labelledby="step4">
-            <StepHead n={4} id="step4" title="Hand over to the student" sub="The app greets her by name and explains the keys aloud in Hindi." />
+          <section className="card step" aria-labelledby="step4">
+            <StepHead
+              n={4}
+              id="step4"
+              title="Enable offline Hindi (recommended)"
+              sub="One click, instant if already on this laptop. Answers are then written by Chrome's on-device Hindi, with or without internet."
+            />
+            <div className="test">
+              <button
+                type="button"
+                className={offline === "available" ? "secondary" : "primary"}
+                onClick={installOffline}
+                disabled={offline === "installing" || offline === "unsupported" || offline === "available"}
+              >
+                {offline === "available" ? "Offline Hindi enabled" : "Enable offline Hindi"}
+              </button>
+              <span className={`test-out offline-status ${offline === "available" ? "ok" : ""}`} role="status">
+                {offline === "available"
+                  ? "Offline Hindi is on. Answers are written even without internet."
+                  : offline === "installing"
+                    ? "Enabling… (downloads about 60 MB only if it is not already on this laptop)"
+                    : offline === "unsupported"
+                      ? "This browser has no offline Hindi. Without internet, her audio is kept and written later."
+                      : offline === "failed"
+                        ? "Could not enable offline Hindi. Check the internet connection and try again."
+                        : "Click Enable offline Hindi once on this laptop to enable offline mode."}
+              </span>
+            </div>
+          </section>
+
+          <section className="card step start" aria-labelledby="step5">
+            <StepHead n={5} id="step5" title="Hand over to the student" sub="The app greets her by name and explains the keys aloud in Hindi." />
             <div className="start-row">
               <button type="button" className="primary" onClick={begin} disabled={!questions.length || !minutesValid || blocked}>
                 Start exam
@@ -329,6 +338,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 )}
               </p>
             </div>
+            {engine === "webspeech" && offline !== "available" && (
+              <p className="start-warn" role="note">
+                Without offline Hindi, answers need internet; if it drops, audio is kept and written later.
+              </p>
+            )}
           </section>
         </div>
 

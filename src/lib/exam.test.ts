@@ -53,13 +53,14 @@ vi.mock("./speech", () => {
   }
   class FakeRecorder {
     static clip: Blob | null = null; // what stop() returns
+    static lvl = 0; // microphone level
     ready = true;
     init = vi.fn(async () => {});
     resume = vi.fn();
     close = vi.fn();
     start = vi.fn();
     stop = vi.fn(async () => FakeRecorder.clip);
-    level = () => 0;
+    level = () => FakeRecorder.lvl;
   }
   return {
     ChromeEngine: FakeEngine,
@@ -90,6 +91,7 @@ type Fake = {
 };
 const engine = () => (speech.ChromeEngine as unknown as { last: Fake }).last;
 const setClip = (b: Blob | null) => ((speech.Recorder as unknown as { clip: Blob | null }).clip = b);
+const setLevel = (l: number) => ((speech.Recorder as unknown as { lvl: number }).lvl = l);
 const CLIP = new Blob(["x".repeat(6000)]);
 const spoken = () => vi.mocked(voice.speak).mock.calls.map((c) => c[0]);
 
@@ -724,5 +726,90 @@ describe("online and offline recognition", () => {
     const c = new ExamController(makeState({ engine: "sarvam" }));
     await listen(c, "dictate", "सर्वम का उत्तर");
     expect(spoken().at(-1)).toBe("पक्का नहीं सुना। आपने कहा: सर्वम का उत्तर। सही है?");
+  });
+});
+
+describe("cloud mode (no on-device Hindi): a session that returns nothing", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+    setLevel(0);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const cloud = () => {
+    const c = new ExamController(makeState());
+    engine().localStatus = "downloadable"; // no on-device engine: Chrome online
+    return c;
+  };
+
+  it("an empty dictation: recogniser recreated and her clip replayed into it before keeping the audio", async () => {
+    const c = cloud();
+    setClip(CLIP);
+    engine().recogniseClip.mockResolvedValueOnce({ text: "नए रिकग्नाइज़र ने सुना", confidence: 0.9 });
+    await listen(c, "dictate", "", 2000);
+    expect(engine().setMode).toHaveBeenCalledWith("online"); // abort + fresh recogniser
+    expect(engine().recogniseClip).toHaveBeenCalledWith(expect.any(Blob), "online");
+    expect(spoken()).toContain("एक पल, दोबारा पढ़ रहे हैं।");
+    expect(lines(c)).toEqual(["नए रिकग्नाइज़र ने सुना"]);
+    expect(c.snapshot().state.segments[0].engine).toBe("Chrome online (retry), laptop online");
+  });
+
+  it("still empty after the fresh recogniser: the audio is kept, replayed only once", async () => {
+    const c = cloud();
+    setClip(CLIP);
+    await listen(c, "dictate", "", 2000);
+    expect(engine().recogniseClip).toHaveBeenCalledTimes(1);
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+    expect(spoken().at(-1)).toBe("आवाज़ सुरक्षित है, पर लिखी नहीं गई। चाहें तो दोबारा बोलिए।");
+  });
+
+  it("an empty command: recogniser recreated, nothing replayed", async () => {
+    const c = cloud();
+    setClip(CLIP);
+    await listen(c, "command", "", 1500);
+    expect(engine().setMode).toHaveBeenCalledWith("online");
+    expect(engine().recogniseClip).not.toHaveBeenCalled();
+    expect(spoken().at(-1)).toBe("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
+  });
+
+  it("8 s of her speech with no result: the stuck session is ended and her clip replayed", async () => {
+    const c = cloud();
+    setClip(CLIP);
+    setLevel(0.2); // she is speaking
+    engine().recogniseClip.mockResolvedValueOnce({ text: "अटके सत्र के बाद", confidence: 0.9 });
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(7500);
+    expect(c.snapshot().listening).toBe("dictate");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(c.snapshot().listening).toBe(null);
+    expect(lines(c)).toEqual(["अटके सत्र के बाद"]);
+    expect(c.snapshot().state.log.map((l) => l.detail)).toContain(
+      "Chrome online gave no result in 8 s while she was speaking: session ended",
+    );
+  });
+
+  it("8 s of silence (she is thinking) does not end the dictation", async () => {
+    const c = cloud();
+    setLevel(0.001);
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(c.snapshot().listening).toBe("dictate");
+  });
+
+  it("with on-device Hindi there is no cloud recovery", async () => {
+    const c = new ExamController(makeState()); // fake: on-device available
+    c.networkChanged(false);
+    c.networkChanged(true);
+    await vi.advanceTimersByTimeAsync(0); // on-device for the whole exam
+    vi.clearAllMocks();
+    setClip(CLIP);
+    setLevel(0.2);
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(c.snapshot().listening).toBe("dictate"); // no stuck-session watch on-device
+    await c.toggle("dictate");
+    expect(engine().setMode).not.toHaveBeenCalledWith("online");
   });
 });

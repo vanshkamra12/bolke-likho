@@ -438,6 +438,17 @@ def main():
               "सुन रहा है" not in page.inner_text(".mic") and "एंटर से खत्म" in page.inner_text(".answer"), page.inner_text(".mic"))
         command("इसे हटाओ", "हटा दिया: एंटर से खत्म")
 
+        # Cloud mode (no on-device Hindi here): a session that returns nothing is aborted,
+        # a fresh recogniser is made, and her clip is replayed into it before keeping audio.
+        n0 = page.evaluate("window.__recModes.length")
+        page.evaluate("window.__emptyNext = 1")
+        dictate("खाली सत्र के बाद लिखा", "प्रश्न 1 में लिख लिया")
+        modes = page.evaluate("n => window.__recModes.slice(n)", n0)
+        check("cloud: empty session replayed into a fresh online recogniser",
+              "एक पल, दोबारा पढ़ रहे हैं" in spoken() and "cloud+clip" in modes and "खाली सत्र के बाद" in page.inner_text(".answer"),
+              [spoken(), modes])
+        command("इसे हटाओ", "हटा दिया: खाली सत्र")
+
         # A dictation that reaches its limit (180 s; shortened here) ends by itself, her
         # words are kept, she is told, and the next Space works.
         page.evaluate("window.__bolkeMaxListenMs = 1500")
@@ -690,14 +701,18 @@ def main():
         print("Offline and back online")
         page.goto(BASE + "/?reset")
         page.wait_for_selector("text=Start exam")
-        check("Setup: tells the teacher to click Install offline Hindi once",
-              page.inner_text(".offline-status") == "Click Install offline Hindi once on this laptop to enable offline mode.",
+        check("Setup: offline Hindi is its own recommended step", "Enable offline Hindi (recommended)" in page.inner_text(".setup"))
+        check("Setup: warns at Start while offline Hindi is not enabled",
+              page.inner_text(".start-warn") == "Without offline Hindi, answers need internet; if it drops, audio is kept and written later.")
+        check("Setup: tells the teacher to click Enable offline Hindi once",
+              page.inner_text(".offline-status") == "Click Enable offline Hindi once on this laptop to enable offline mode.",
               page.inner_text(".offline-status"))
         check("Setup: no install() before the click", page.evaluate("window.__installs") == 0)
-        page.click("text=Install offline Hindi")
-        page.wait_for_selector("text=Offline Hindi ready", timeout=5000)
+        page.click("button:has-text('Enable offline Hindi')")
+        page.wait_for_selector("text=Offline Hindi is on", timeout=5000)
+        check("Setup: no Start warning once offline Hindi is enabled", page.locator(".start-warn").count() == 0)
         check("Setup: one click, one install(), and it is ready",
-              page.evaluate("window.__installs") == 1 and page.is_disabled("text=Install offline Hindi"))
+              page.evaluate("window.__installs") == 1 and page.is_disabled("text=Offline Hindi enabled"))
         page.click("text=Start exam")
         wait_spoken("नमस्ते सीमा")
         command("परीक्षा शुरू करो", "प्रश्न 1।")

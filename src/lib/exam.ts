@@ -98,6 +98,10 @@ const MAX_COMMAND_MS = 8000;
 const QUICK_TAP_MS = 800;
 /** A listen with no text is retried with the other engine only up to this length: the clip is replayed in real time. */
 const RETRY_MAX_MS = 30_000;
+/** Online (cloud) dictation: she has been speaking this long with no result at all: the recogniser is stuck. */
+const STUCK_NO_RESULT_MS = 8000;
+/** …"speaking" meaning at least this many half-second mic samples above the noise level. */
+const STUCK_VOICED_SAMPLES = 4;
 /** While reconnecting, check the internet and Chrome's speech service this often. */
 const RECONNECT_PROBE_MS = 3000;
 /** A key held (or stuck) this long after time-up is released so the exam still submits. */
@@ -161,6 +165,9 @@ export class ExamController {
   private listening: ListenKind | null = null;
   private listeningSince = 0;
   private limitTimer: ReturnType<typeof setTimeout> | undefined;
+  private stuckTimer: ReturnType<typeof setInterval> | undefined;
+  private resultSeen = false;
+  private voicedSamples = 0;
   private quietTimer: ReturnType<typeof setTimeout> | undefined;
   /** Replies made while the mic is open; spoken once it closes, never into her answer. */
   private deferred: { text: string; rate?: number }[] = [];
@@ -196,12 +203,14 @@ export class ExamController {
       const ws = new ChromeEngine();
       this.chrome = ws;
       ws.onInterim = (t) => {
+        this.resultSeen = true;
         this.interim = t;
         this.emit();
         // Still speaking after a pause: the command is not over yet.
         if (this.quietTimer !== undefined) this.armQuietTimer();
       };
       ws.onFinal = () => {
+        this.resultSeen = true;
         if (this.listening === "command") this.armQuietTimer();
       };
       this.engine = ws;
@@ -636,8 +645,56 @@ export class ExamController {
   private clearListenTimers() {
     clearTimeout(this.limitTimer);
     clearTimeout(this.quietTimer);
+    clearInterval(this.stuckTimer);
     this.limitTimer = undefined;
     this.quietTimer = undefined;
+    this.stuckTimer = undefined;
+  }
+
+  /** In cloud mode: Chrome online is used (no on-device engine for this exam). */
+  private cloudMode(): boolean {
+    return Boolean(this.chrome) && this.chrome!.mode === "online" && this.preferredMode() === "online";
+  }
+
+  /**
+   * Cloud mode: she has been speaking for 8 s and Chrome has given no result at
+   * all: its session is stuck. End the listen; the empty result is then handled
+   * by a fresh recogniser (see freshOnlineRetry). Silence alone never triggers it,
+   * so she can stop and think.
+   */
+  private watchForStuckSession() {
+    this.resultSeen = false;
+    this.voicedSamples = 0;
+    this.stuckTimer = setInterval(() => {
+      if (this.listening !== "dictate" || this.resultSeen) return;
+      if (this.recorder.level() > Math.max(0.04, this.noiseBaseline * 3)) this.voicedSamples++;
+      if (Date.now() - this.listeningSince >= STUCK_NO_RESULT_MS && this.voicedSamples >= STUCK_VOICED_SAMPLES) {
+        this.log("system", "Chrome online gave no result in 8 s while she was speaking: session ended");
+        void this.endListen();
+      }
+    }, 500);
+  }
+
+  /**
+   * Cloud mode, the session ended empty: abort it and recreate the recogniser, and
+   * (for a dictation) replay her clip once into the fresh one before keeping the audio.
+   */
+  private async freshOnlineRetry(first: Heard, audio: Blob | null, heldMs: number, kind: ListenKind): Promise<Heard> {
+    const c = this.chrome;
+    if (!c || !this.cloudMode() || this.net !== "online" || first.error === "network" || first.error === "not-allowed") return first;
+    c.setMode("online"); // abort and recreate
+    this.log("system", "Chrome online returned nothing: recogniser recreated");
+    this.commit();
+    if (kind !== "dictate" || !audio || heldMs < QUICK_TAP_MS || heldMs > RETRY_MAX_MS) return first;
+    this.say(SAY.retrying);
+    const second = await c.recogniseClip(audio, "online");
+    this.log("system", `Replayed into the fresh online recogniser: ${second.text ? "heard text" : `no text (${second.error ?? "nothing heard"})`}`);
+    this.commit();
+    if (!second.text.trim()) return first;
+    this.lineEngine = this.engineLabel("online", true);
+    this.textMode = "online";
+    this.textOffline = false;
+    return second;
   }
 
   async startListen(kind: ListenKind) {
@@ -661,6 +718,7 @@ export class ExamController {
     this.emit();
     // A dictation that reaches the limit is ended and she is told; a command just ends.
     this.limitTimer = setTimeout(() => void this.endListen(kind === "dictate"), this.listenLimitMs(kind));
+    if (kind === "dictate" && this.cloudMode()) this.watchForStuckSession();
     this.recorder.start();
     await this.engine.start();
     if (this.listening === kind) beepListen(); // beep only once the mic is live
@@ -688,6 +746,7 @@ export class ExamController {
       this.textOffline = this.netAtListenStart !== "online" && this.net !== "online";
       this.interim = "";
       this.flushDeferred(); // the mic is fully closed now
+      if (!heard.text.trim() && heldMs >= QUICK_TAP_MS) heard = await this.freshOnlineRetry(heard, audio, heldMs, kind);
       if (!heard.text.trim() && audio && heldMs >= QUICK_TAP_MS) heard = await this.retryOtherEngine(heard, audio, heldMs);
       if (heard.text.trim()) this.noteWhoWrote();
       if (heard.text.trim() && this.awaitFirstWords && this.net === "online") {
