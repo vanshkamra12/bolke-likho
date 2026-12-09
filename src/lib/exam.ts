@@ -18,14 +18,16 @@ import { findFlags } from "./flags";
 import { SAY } from "./phrases";
 import {
   ChromeEngine,
+  internetReachable,
   localHindiStatus,
+  speechServiceReady,
   Recorder,
   SarvamEngine,
   type ChromeMode,
   type Engine,
   type Heard,
 } from "./speech";
-import { saveAudio, saveState } from "./storage";
+import { loadAudio, saveAudio, saveState } from "./storage";
 import { applySpokenPunctuation, digitsToHindiWords, hasDigit, lettersToWord, wordsToText } from "./text";
 import {
   beepError,
@@ -93,8 +95,8 @@ const MAX_COMMAND_MS = 8000;
 const QUICK_TAP_MS = 800;
 /** A listen with no text is retried with the other engine only up to this length: the clip is replayed in real time. */
 const RETRY_MAX_MS = 30_000;
-/** After a network error forced offline mode while the laptop still looks online, try online again after this long. */
-const ONLINE_PROBE_MS = 30_000;
+/** While reconnecting, check the internet and Chrome's speech service this often. */
+const RECONNECT_PROBE_MS = 3000;
 /** A key held (or stuck) this long after time-up is released so the exam still submits. */
 const TIME_UP_GRACE_MS = 15_000;
 /** Noise must stay high for this many one-second ticks, so a cough does not trigger it. */
@@ -120,10 +122,21 @@ export class ExamController {
   /** A mode change that waits for the listen in progress to finish. */
   private pendingMode: { mode: ChromeMode; reason: string; announce: boolean } | null = null;
   /** Offline mode was chosen after a network error, not because the laptop went offline. */
-  private offlineByError = false;
-  private modeSince = 0;
-  /** Whether recognition can reach the internet, as far as the app knows. */
-  private net: "online" | "offline" = typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online";
+  /**
+   * Whether recognition can reach the internet. "reconnecting": the browser says
+   * online (or a network error happened), but that is not yet confirmed by a real
+   * request and a speech-service check.
+   */
+  private net: "online" | "offline" | "reconnecting" =
+    typeof navigator !== "undefined" && navigator.onLine === false ? "offline" : "online";
+  private probeTimer: ReturnType<typeof setTimeout> | undefined;
+  private reconnectFrom = 0; // when the online event (or network error) came
+  private probeSeenOk = false;
+  private speechCheckFailedLogged = false;
+  private awaitFirstWords = false;
+  /** [ऑडियो n] lines kept while offline: written later, once the internet is confirmed. */
+  private lateQueue: string[] = [];
+  private lateBusy = false;
   /** The engine that wrote the line being saved, for the teacher's log. */
   private lineEngine = "";
   private recorder = new Recorder();
@@ -276,13 +289,124 @@ export class ExamController {
   /** The laptop's network went up or down. */
   private onNetwork = () => this.networkChanged(navigator.onLine);
 
-  /** Switch recognition with the network: offline mode when it goes, online when it is back. */
+  /**
+   * The network went down: offline mode now. It came back: only the browser's
+   * word for it, which comes before the internet and Chrome's speech service
+   * really work. So nothing switches until both are confirmed (see probe()).
+   */
   networkChanged(online: boolean) {
-    this.net = online ? "online" : "offline";
-    this.log("system", online ? "Laptop back online" : "Laptop went offline");
+    if (!online) {
+      this.stopProbe();
+      this.net = "offline";
+      this.log("system", "Laptop went offline");
+      this.commit();
+      this.requestMode("offline", "laptop went offline", true);
+      return;
+    }
+    this.log("system", "Laptop back online (online event; checking the connection)");
     this.commit();
-    this.offlineByError = false;
-    this.requestMode(online ? "online" : "offline", online ? "laptop back online" : "laptop went offline", true);
+    if (this.net === "online") return;
+    this.startReconnect();
+    // Without an on-device engine her audio is still being kept: tell her once.
+    if (!this.chrome?.localReady) this.say(SAY.reconnecting);
+  }
+
+  private startReconnect() {
+    this.net = "reconnecting";
+    this.reconnectFrom = Date.now();
+    this.probeSeenOk = false;
+    this.speechCheckFailedLogged = false;
+    this.emit();
+    this.stopProbe();
+    void this.probe();
+  }
+
+  private stopProbe() {
+    clearTimeout(this.probeTimer);
+    this.probeTimer = undefined;
+  }
+
+  private secondsSinceReconnect() {
+    return ((Date.now() - this.reconnectFrom) / 1000).toFixed(1);
+  }
+
+  /** One reconnect check: a real request, then a short silent recognition. */
+  private async probe() {
+    this.probeTimer = undefined;
+    if (this.disposed || this.net !== "reconnecting") return;
+    const again = () => {
+      if (!this.disposed && this.net === "reconnecting") this.probeTimer = setTimeout(() => void this.probe(), RECONNECT_PROBE_MS);
+    };
+    if (!(await internetReachable())) return again();
+    if (!this.probeSeenOk) {
+      this.probeSeenOk = true;
+      this.log("system", `Internet reachable (first successful probe), ${this.secondsSinceReconnect()} s after the online event`);
+      this.commit();
+    }
+    // The speech check needs the recogniser: never during her listen or a replay.
+    // (Sarvam has no Chrome speech service to check: the request is enough.)
+    if (this.chrome && (this.listening || this.busy || this.lateBusy)) return again();
+    if (this.chrome && !(await speechServiceReady())) {
+      if (!this.speechCheckFailedLogged) {
+        this.speechCheckFailedLogged = true;
+        this.log("system", "Chrome speech service not reachable yet; still checking every 3 s");
+        this.commit();
+      }
+      return again();
+    }
+    if (this.net !== "reconnecting") return;
+    this.log("system", `${this.chrome ? "Chrome speech service" : "Internet"} confirmed, ${this.secondsSinceReconnect()} s after the online event`);
+    this.net = "online";
+    this.awaitFirstWords = true;
+    if (this.chrome) this.requestMode("online", "internet confirmed", true); // "इंटरनेट वापस आ गया"
+    else this.say(SAY.onlineMode);
+    this.emit();
+    void this.writeLate();
+  }
+
+  /**
+   * Re-transcribe the [ऑडियो n] lines kept while offline by replaying their audio
+   * into the online recogniser, one at a time, never during her own listen. A
+   * placeholder is replaced only if text comes back.
+   */
+  private async writeLate() {
+    const c = this.chrome;
+    if (!c || this.lateBusy || this.net !== "online" || !this.lateQueue.length) return;
+    this.lateBusy = true;
+    let written = 0;
+    try {
+      while (this.lateQueue.length && this.net === "online" && !this.disposed) {
+        if (this.listening || this.busy) break; // continues after her listen
+        const id = this.lateQueue[0];
+        const seg = this.state.segments.find((x) => x.id === id);
+        const blob = seg?.audioOnly && !seg.deleted ? await loadAudio(id) : undefined;
+        if (!seg || !blob) {
+          this.lateQueue.shift();
+          continue;
+        }
+        const heard = await c.recogniseClip(blob, "online");
+        if (this.listening) break; // her listen interrupted the replay: this one is tried again later
+        this.lateQueue.shift();
+        const text = heard.text.trim();
+        const label = this.lineLabel(seg);
+        if (!text) {
+          this.log("system", `${label}: still no text from its audio (${heard.error ?? "nothing heard"}); kept as audio`);
+          this.commit();
+          continue;
+        }
+        seg.words = applySpokenPunctuation(text);
+        seg.audioOnly = false;
+        seg.writtenLater = true;
+        seg.flags = findFlags(seg.words, this.state.config.questions, this.state.config.glossary);
+        seg.engine = this.engineLabel("online", false);
+        this.log("edit", `${label} written later from its audio (बाद में लिखा गया): ${wordsToText(seg.words)}`);
+        this.commit();
+        written++;
+      }
+    } finally {
+      this.lateBusy = false;
+    }
+    if (written) this.say(SAY.lateWritten);
   }
 
   /**
@@ -315,7 +439,6 @@ export class ExamController {
     if (!c) return;
     const mode = wanted === "offline" && !c.localReady ? "online" : wanted;
     c.setMode(mode); // always a fresh recogniser
-    this.modeSince = Date.now();
     this.log("system", `Recognition: ${c.name} (${reason})`);
     this.commit();
     if (!announce) return;
@@ -331,16 +454,19 @@ export class ExamController {
    */
   private async retryOtherEngine(first: Heard, audio: Blob, heldMs: number): Promise<Heard> {
     const c = this.chrome;
-    if (!c || first.error === "not-allowed" || heldMs > RETRY_MAX_MS) return first;
+    if (!c || first.error === "not-allowed") return first;
     const used = c.mode;
+    if (first.error === "network" && used === "online" && this.net === "online") {
+      // The internet has gone although the laptop looks online: reconnect checks
+      // decide when online is back; meanwhile offline mode if there is one. (Without
+      // it, the kept-audio message comes with the [ऑडियो n] line.)
+      this.startReconnect();
+      this.applyMode("offline", "network error", c.localReady); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
+    }
+    if (heldMs > RETRY_MAX_MS) return first;
     const other: ChromeMode = used === "online" ? "offline" : "online";
     if (other === "offline" && !c.localReady) return first;
-    if (other === "online" && typeof navigator !== "undefined" && navigator.onLine === false) return first;
-    if (first.error === "network" && used === "online") {
-      this.offlineByError = true;
-      this.net = "offline";
-      this.applyMode("offline", "network error", true); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
-    }
+    if (other === "online" && this.net !== "online") return first; // the online engine is not confirmed yet
     // The replay takes as long as her clip: tell her, so she is not left in silence.
     // (The mic is closed here; say() would hold it back otherwise.)
     this.say(SAY.retrying);
@@ -362,6 +488,7 @@ export class ExamController {
     this.clearListenTimers();
     setVoiceMode("self");
     this.engine.abort();
+    this.stopProbe();
     this.recorder.close(); // release the mic (the browser's "in use" dot goes away)
     stopSpeaking();
   }
@@ -423,18 +550,6 @@ export class ExamController {
     stopSpeaking();
     this.recorder.resume();
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
-    // Offline mode came from a network error while the laptop still looks online:
-    // after a while, try online again (a failure retries offline).
-    if (
-      this.offlineByError &&
-      this.chrome?.mode === "offline" &&
-      navigator.onLine !== false &&
-      Date.now() - this.modeSince > ONLINE_PROBE_MS
-    ) {
-      this.offlineByError = false;
-      this.net = "online";
-      this.applyMode("online", "trying online again", false);
-    }
     this.listening = kind;
     this.listeningSince = Date.now();
     this.deferred = [];
@@ -469,6 +584,10 @@ export class ExamController {
       this.interim = "";
       this.flushDeferred(); // the mic is fully closed now
       if (!heard.text.trim() && audio && heldMs >= QUICK_TAP_MS) heard = await this.retryOtherEngine(heard, audio, heldMs);
+      if (heard.text.trim() && this.awaitFirstWords && this.net === "online") {
+        this.awaitFirstWords = false;
+        this.log("system", `First words recognised after reconnecting, ${this.secondsSinceReconnect()} s after the online event`);
+      }
       if (!heard.text.trim() && heldMs < QUICK_TAP_MS) return;
       if (kind === "command") await this.onCommand(heard);
       else await this.onDictation(heard, audio, heldMs);
@@ -488,6 +607,7 @@ export class ExamController {
       }
       this.emit();
       await this.afterHold();
+      if (!this.listening && !this.busy) void this.writeLate();
     }
   }
 
@@ -535,6 +655,8 @@ export class ExamController {
     const text = heard.text.trim();
     if (!text) {
       if (heard.error === "not-allowed") beepError();
+      // The internet is coming back but is not confirmed: say that, not "कुछ सुनाई नहीं दिया".
+      if (this.net === "reconnecting" && heard.error !== "not-allowed") return this.say(SAY.reconnecting);
       return this.say(SAY.hearingProblem(heard.error, false));
     }
     this.log("command", `Heard “${text}”`);
@@ -754,8 +876,12 @@ export class ExamController {
 
     if (!text) {
       // Never throw away what she said: whatever made recognition fail, keep the clip.
+      // Without a confirmed internet connection, any real dictation (1.5 s+) is kept,
+      // however small: it is written later, once the connection is back.
       const keep =
-        audio && (heard.error === "network" || (heldMs >= KEEP_AUDIO_MIN_MS && audio.size > KEEP_AUDIO_MIN_BYTES));
+        audio &&
+        (heard.error === "network" ||
+          (heldMs >= KEEP_AUDIO_MIN_MS && (audio.size > KEEP_AUDIO_MIN_BYTES || this.net !== "online")));
       if (heard.error === "not-allowed") beepError();
       if (keep) return this.keepAudioOnly(audio, heard.error);
       return this.say(SAY.hearingProblem(heard.error, false));
@@ -779,10 +905,12 @@ export class ExamController {
   /** Recognition gave no text: keep her recording as an audio-only line so nothing is lost. */
   private async keepAudioOnly(audio: Blob, error: Heard["error"]) {
     const n = this.state.segments.filter((x) => x.audioOnly).length + 1;
-    const why =
-      error === "network" ? "no internet" : error === "not-allowed" ? "microphone or speech service blocked" : "not recognised";
-    await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true, `${why}: audio kept`);
-    this.say(SAY.hearingProblem(error, true));
+    const noInternet = error === "network" || (this.net !== "online" && error !== "not-allowed");
+    const why = noInternet ? "no internet" : error === "not-allowed" ? "microphone or speech service blocked" : "not recognised";
+    const seg = await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true, `${why}: audio kept`);
+    // Kept because the internet was not there: write it later, once it is confirmed.
+    if (noInternet) this.lateQueue.push(seg.id);
+    this.say(noInternet ? SAY.audioKept : SAY.hearingProblem(error, true));
   }
 
   private async acceptDictation(text: string, audio: Blob | null, confidence: number) {
@@ -804,19 +932,22 @@ export class ExamController {
     audioOnly: boolean,
     audioOnlyNote = "audio kept",
   ): Promise<Segment> {
-    const s = this.state;
+    const { current, config } = this.state;
     const seg: Segment = {
       id: newId(),
-      q: s.current,
+      q: current,
       words,
-      flags: audioOnly ? [] : findFlags(words, s.config.questions, s.config.glossary),
+      flags: audioOnly ? [] : findFlags(words, config.questions, config.glossary),
       createdAt: Date.now(),
       hasAudio: Boolean(audio),
       audioOnly,
       engine: this.lineEngine || this.engineLabel(this.chrome?.mode, false),
     };
     if (audio) await saveAudio(seg.id, audio);
-    s.segments = [...s.segments, seg];
+    // Read the state again after the await: any commit meanwhile (a network change,
+    // a reconnect check) replaces this.state, and a line added to the old object
+    // would be lost.
+    this.state.segments = [...this.state.segments, seg];
     const note = audioOnly ? ` (${audioOnlyNote})` : confidence ? ` (confidence ${Math.round(confidence * 100)}%)` : "";
     this.log("dictation", `${this.lineLabel(seg)}: ${wordsToText(words)}${note} [${seg.engine}]`);
     this.commit();

@@ -41,6 +41,10 @@ export const SAY = {
   // Online / offline recognition
   offlineMode: "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं।",
   onlineMode: "इंटरनेट वापस आ गया।",
+  /** The browser says online, but it is not confirmed yet (and no offline engine). */
+  reconnecting: "इंटरनेट लौट रहा है, एक पल।",
+  /** Audio kept during the outage has now been written as text. */
+  lateWritten: "पिछले ऑडियो लिख दिए गए।",
   retrying: "एक पल, दोबारा पढ़ रहे हैं।",
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",

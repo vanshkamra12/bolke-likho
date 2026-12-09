@@ -176,6 +176,9 @@ export class WebSpeechEngine implements Engine {
         aborted: undefined,
       };
       if (e.error === "no-speech" && !this.holding) this.error = "no-speech";
+      // Replaying a clip and another recogniser started (her own listen): stop, do
+      // not restart, or the two would keep aborting each other.
+      else if (e.error === "aborted" && this.track) this.error = "other";
       else this.error = e.error in map ? map[e.error] : "other";
       // A fatal error: do not wait for onend. Chrome's on-device mode can fail with
       // language-not-supported and then never send it, which would leave this
@@ -334,22 +337,62 @@ export async function recogniseClip(blob: Blob, local: boolean): Promise<Heard> 
   try {
     ctx = new AudioContext();
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const dest = ctx.createMediaStreamDestination();
-    src.connect(dest);
-    const engine = new WebSpeechEngine({ local });
-    await engine.start(dest.stream.getAudioTracks()[0]);
-    const played = new Promise<void>((r) => {
-      src.onended = () => r();
-      setTimeout(r, buf.duration * 1000 + 1000);
-    });
-    src.start();
-    await played;
-    await new Promise((r) => setTimeout(r, 400)); // let the last words finalise
-    return await engine.stop();
+    return await replayBuffer(ctx, buf, local);
   } catch {
     return { text: "", confidence: 0, error: "other" };
+  } finally {
+    void ctx?.close().catch(() => {});
+  }
+}
+
+/** Play a buffer (silently, in real time) into a fresh recogniser and return what it heard. */
+async function replayBuffer(ctx: AudioContext, buf: AudioBuffer, local: boolean): Promise<Heard> {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const dest = ctx.createMediaStreamDestination();
+  src.connect(dest);
+  const engine = new WebSpeechEngine({ local });
+  await engine.start(dest.stream.getAudioTracks()[0]);
+  const played = new Promise<void>((r) => {
+    src.onended = () => r();
+    setTimeout(r, buf.duration * 1000 + 1000);
+  });
+  src.start();
+  await played;
+  await new Promise((r) => setTimeout(r, 400)); // let the last words finalise
+  return await engine.stop();
+}
+
+/**
+ * Can this laptop really reach the internet? The browser's online event only
+ * means a network interface is up. A no-cors request resolves (with an opaque
+ * response) only if a server answered. Tests replace it with window.__bolkeProbe.
+ */
+export async function internetReachable(): Promise<boolean> {
+  const hook = (globalThis as { __bolkeProbe?: () => Promise<unknown> }).__bolkeProbe;
+  try {
+    if (hook) await hook();
+    else
+      await fetch("https://www.google.com/generate_204", { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(2500) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A short silent recognition with Chrome's online engine: a network error means
+ * its speech service is not reachable yet, even if the internet is.
+ */
+export async function speechServiceReady(): Promise<boolean> {
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioContext();
+    const buf = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.2), ctx.sampleRate); // 1.2 s of silence
+    const heard = await replayBuffer(ctx, buf, false);
+    return !heard.error || heard.error === "no-speech";
+  } catch {
+    return false;
   } finally {
     void ctx?.close().catch(() => {});
   }

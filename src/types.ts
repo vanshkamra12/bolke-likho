@@ -44,6 +44,7 @@ export interface Segment {
   hasAudio: boolean;
   audioOnly?: boolean; // recognition failed; only the audio clip exists
   engine?: string; // which recogniser wrote it, and whether the laptop was online
+  writtenLater?: boolean; // kept as [ऑडियो n] offline, written from its audio once back online
   deleted?: boolean; // soft delete so "वापस लाओ" can restore it
 }
 

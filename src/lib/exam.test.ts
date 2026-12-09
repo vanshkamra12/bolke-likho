@@ -17,7 +17,11 @@ vi.mock("./voice", () => ({
   changeRate: vi.fn(() => true),
   currentRate: () => 0.9,
 }));
-vi.mock("./storage", () => ({ saveAudio: vi.fn(() => Promise.resolve()), saveState: vi.fn() }));
+vi.mock("./storage", () => ({
+  saveAudio: vi.fn(() => Promise.resolve()),
+  saveState: vi.fn(),
+  loadAudio: vi.fn(async () => new Blob(["kept clip"])),
+}));
 vi.mock("./speech", () => {
   class FakeEngine {
     static last: FakeEngine;
@@ -62,6 +66,8 @@ vi.mock("./speech", () => {
     SarvamEngine: FakeEngine,
     Recorder: FakeRecorder,
     installLocalHindi: vi.fn(async () => true),
+    internetReachable: vi.fn(async () => true),
+    speechServiceReady: vi.fn(async () => true),
     localHindiStatus: vi.fn(async () => "available"),
   };
 });
@@ -328,6 +334,7 @@ describe("online and offline recognition", () => {
     expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device, /);
 
     c.networkChanged(true);
+    await vi.advanceTimersByTimeAsync(0); // the reconnect checks pass at once here
     expect(engine().setMode).toHaveBeenLastCalledWith("online");
     expect(c.snapshot().connection).toBe("online");
     expect(spoken().at(-1)).toBe("इंटरनेट वापस आ गया।");
@@ -441,19 +448,179 @@ describe("online and offline recognition", () => {
     expect(lines(c)).toEqual(["[ऑडियो 1]"]);
   });
 
-  it("after a network error forced offline mode, online is tried again 30 s later", async () => {
+  it("after a network error, online comes back only once the reconnect checks pass", async () => {
     const c = new ExamController(makeState());
     setClip(CLIP);
+    vi.mocked(speech.speechServiceReady).mockResolvedValueOnce(false); // first check: not yet
     await c.toggle("dictate");
     await vi.advanceTimersByTimeAsync(2000);
     engine().next = { text: "", confidence: 0, error: "network" };
     await c.toggle("dictate");
     expect(engine().mode).toBe("offline");
-    setClip(null);
-    await vi.advanceTimersByTimeAsync(31_000);
-    await listen(c, "dictate", "फिर से ऑनलाइन");
+    expect(c.snapshot().connection).toBe("device");
+    // The first check is skipped while her listen is still being handled; the next
+    // (3 s) says "not yet"; the one after (6 s) passes.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(c.snapshot().connection).toBe("device");
+    await vi.advanceTimersByTimeAsync(3000);
     expect(engine().setMode).toHaveBeenLastCalledWith("online");
+    expect(c.snapshot().connection).toBe("online");
+    setClip(null);
+    await listen(c, "dictate", "फिर से ऑनलाइन");
     expect(lines(c).at(-1)).toBe("फिर से ऑनलाइन");
+  });
+
+  it("the online event comes before the internet works: no switch, no 'वापस आ गया', her audio is kept", async () => {
+    const reachable = vi.mocked(speech.internetReachable);
+    const ready = vi.mocked(speech.speechServiceReady);
+    reachable.mockResolvedValue(false);
+    ready.mockResolvedValue(false);
+    try {
+      const c = new ExamController(makeState());
+      engine().localStatus = "downloadable"; // no offline Hindi on this laptop
+      c.networkChanged(false);
+      expect(c.snapshot().connection).toBe("audio");
+      engine().setMode.mockClear();
+
+      c.networkChanged(true); // the browser's online event
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spoken().at(-1)).toBe("इंटरनेट लौट रहा है, एक पल।");
+      expect(engine().setMode).not.toHaveBeenCalled();
+      expect(c.snapshot().connection).toBe("audio");
+
+      // Chrome returns nothing (no error) while its speech service reconnects.
+      setClip(CLIP);
+      await listen(c, "dictate", "", 1700);
+      expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+      expect(spoken().at(-1)).toBe("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।");
+      expect(spoken()).not.toContain("कुछ सुनाई नहीं दिया, दोबारा बोलिए।");
+      setClip(null);
+      await listen(c, "command", "", 1500);
+      expect(spoken().at(-1)).toBe("इंटरनेट लौट रहा है, एक पल।");
+
+      await vi.advanceTimersByTimeAsync(9000); // three more checks: still down
+      expect(spoken()).not.toContain("इंटरनेट वापस आ गया।");
+      expect(engine().setMode).not.toHaveBeenCalled();
+
+      reachable.mockResolvedValue(true); // the internet answers, the speech service not yet
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(spoken()).not.toContain("इंटरनेट वापस आ गया।");
+
+      ready.mockResolvedValue(true); // now both work
+      engine().recogniseClip.mockResolvedValueOnce({ text: "बाद में लिखा गया उत्तर", confidence: 0.9 });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(engine().setMode).toHaveBeenLastCalledWith("online");
+      expect(c.snapshot().connection).toBe("online");
+      expect(spoken()).toContain("इंटरनेट वापस आ गया।");
+      // The kept line was written from its audio by the online engine.
+      expect(engine().recogniseClip).toHaveBeenLastCalledWith(expect.any(Blob), "online");
+      expect(lines(c)).toEqual(["बाद में लिखा गया उत्तर"]);
+      expect(c.snapshot().state.segments[0].writtenLater).toBe(true);
+      expect(spoken().at(-1)).toBe("पिछले ऑडियो लिख दिए गए।");
+
+      await listen(c, "dictate", "पहले शब्द");
+      const log = c.snapshot().state.log.map((l) => l.detail);
+      expect(log).toContain("Laptop back online (online event; checking the connection)");
+      expect(log.find((l) => l.startsWith("Internet reachable (first successful probe), "))).toBeTruthy();
+      expect(log.find((l) => l.startsWith("Chrome speech service confirmed, "))).toBeTruthy();
+      expect(log.find((l) => l.startsWith("First words recognised after reconnecting, "))).toBeTruthy();
+      expect(log.find((l) => l.includes("written later from its audio (बाद में लिखा गया): बाद में लिखा गया उत्तर"))).toBeTruthy();
+    } finally {
+      reachable.mockResolvedValue(true);
+      ready.mockResolvedValue(true);
+    }
+  });
+
+  it("with offline Hindi the on-device engine keeps writing until online is confirmed", async () => {
+    const ready = vi.mocked(speech.speechServiceReady);
+    ready.mockResolvedValue(false);
+    try {
+      const c = new ExamController(makeState());
+      c.networkChanged(false);
+      c.networkChanged(true);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(spoken()).not.toContain("इंटरनेट लौट रहा है, एक पल।"); // she is not losing anything
+      expect(engine().mode).toBe("offline");
+      expect(c.snapshot().connection).toBe("device");
+      await listen(c, "dictate", "अभी भी ऑफ़लाइन से लिखा");
+      expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device, /);
+      ready.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(engine().mode).toBe("online");
+    } finally {
+      ready.mockResolvedValue(true);
+    }
+  });
+
+  it("a network error without offline Hindi: badge shows audio kept, the line is written later", async () => {
+    const ready = vi.mocked(speech.speechServiceReady);
+    ready.mockResolvedValue(false);
+    try {
+      const c = new ExamController(makeState());
+      engine().localStatus = "downloadable";
+      setClip(CLIP);
+      await c.toggle("dictate");
+      await vi.advanceTimersByTimeAsync(2000);
+      engine().next = { text: "", confidence: 0, error: "network" };
+      await c.toggle("dictate");
+      expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+      expect(spoken()).toEqual(["इंटरनेट गया, आपकी आवाज़ सुरक्षित है।"]); // said once
+      expect(c.snapshot().connection).toBe("audio");
+      ready.mockResolvedValue(true);
+      engine().recogniseClip.mockResolvedValueOnce({ text: "नेटवर्क के बाद लिखा", confidence: 0.9 });
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(c.snapshot().connection).toBe("online");
+      expect(lines(c)).toEqual(["नेटवर्क के बाद लिखा"]);
+    } finally {
+      ready.mockResolvedValue(true);
+    }
+  });
+
+  it("a kept line she deleted meanwhile is not written later", async () => {
+    const ready = vi.mocked(speech.speechServiceReady);
+    ready.mockResolvedValue(false);
+    try {
+      const c = new ExamController(makeState());
+      engine().localStatus = "downloadable";
+      c.networkChanged(false);
+      setClip(CLIP);
+      await listen(c, "dictate", "", 1700);
+      setClip(null);
+      await listen(c, "command", "इसे हटाओ");
+      c.networkChanged(true);
+      ready.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(c.snapshot().connection).toBe("online");
+      expect(engine().recogniseClip).not.toHaveBeenCalled();
+    } finally {
+      ready.mockResolvedValue(true);
+    }
+  });
+
+  it("a line is never lost when something saves while its audio is being stored", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    const storage = await import("./storage");
+    vi.mocked(storage.saveAudio).mockImplementationOnce(async () => {
+      c.networkChanged(false); // logs and saves (replaces the state object) mid-way
+      return undefined;
+    });
+    await listen(c, "dictate", "बीच में सेव हुआ उत्तर");
+    expect(lines(c)).toEqual(["बीच में सेव हुआ उत्तर"]);
+    expect(c.snapshot().state.log.some((l) => l.detail.startsWith("Q1 line 1: बीच में सेव हुआ उत्तर"))).toBe(true);
+  });
+
+  it("a kept line that still gets no text stays as audio, with no message", async () => {
+    const c = new ExamController(makeState());
+    engine().localStatus = "downloadable";
+    c.networkChanged(false);
+    setClip(CLIP);
+    await listen(c, "dictate", "", 1700);
+    c.networkChanged(true);
+    await vi.advanceTimersByTimeAsync(0); // confirmed at once; the replay returns nothing
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+    expect(spoken()).not.toContain("पिछले ऑडियो लिख दिए गए।");
+    expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/still no text from its audio/);
   });
 
   it("every Sarvam line is read back, since Sarvam gives no confidence", async () => {
