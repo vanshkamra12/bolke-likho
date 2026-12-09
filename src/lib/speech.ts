@@ -381,6 +381,27 @@ export async function internetReachable(): Promise<boolean> {
 }
 
 /**
+ * Does explicit on-device recognition (processLocally) work on this page? A short
+ * silent recognition: without the model Chrome fails at once with
+ * language-not-supported. Nothing is downloaded. Used when available() says
+ * "downloadable", which Chrome also reports for an installed model until this
+ * site calls install().
+ */
+export async function localEngineWorks(): Promise<boolean> {
+  let ctx: AudioContext | null = null;
+  try {
+    ctx = new AudioContext();
+    const buf = ctx.createBuffer(1, Math.round(ctx.sampleRate * 1.0), ctx.sampleRate);
+    const heard = await replayBuffer(ctx, buf, true);
+    return !heard.error || heard.error === "no-speech";
+  } catch {
+    return false;
+  } finally {
+    void ctx?.close().catch(() => {});
+  }
+}
+
+/**
  * A short silent recognition with Chrome's online engine: a network error means
  * its speech service is not reachable yet, even if the internet is.
  */

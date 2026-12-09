@@ -67,6 +67,7 @@ vi.mock("./speech", () => {
     Recorder: FakeRecorder,
     installLocalHindi: vi.fn(async () => true),
     internetReachable: vi.fn(async () => true),
+    localEngineWorks: vi.fn(async () => false),
     speechServiceReady: vi.fn(async () => true),
     localHindiStatus: vi.fn(async () => "available"),
   };
@@ -335,15 +336,16 @@ describe("online and offline recognition", () => {
 
     c.networkChanged(true);
     await vi.advanceTimersByTimeAsync(0); // the reconnect checks pass at once here
-    expect(engine().setMode).toHaveBeenLastCalledWith("online");
-    expect(c.snapshot().connection).toBe("online");
+    // On-device Hindi is known to work: it stays on-device for the whole exam.
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+    expect(c.snapshot().connection).toBe("device");
     expect(spoken().at(-1)).toBe("इंटरनेट वापस आ गया।");
     await listen(c, "dictate", "इंटरनेट वाला उत्तर");
     await listen(c, "command", "उत्तर जमा करो");
     await listen(c, "command", "हाँ जमा करो");
     expect(c.snapshot().state.status).toBe("submitted");
     expect(lines(c)).toEqual(["बिना इंटरनेट का उत्तर", "इंटरनेट वाला उत्तर"]);
-    expect(c.snapshot().state.segments[1].engine).toMatch(/^Chrome online, /);
+    expect(c.snapshot().state.segments[1].engine).toMatch(/^Chrome on-device, laptop online/);
   });
 
   it("without the offline model it stays online, keeps her audio and says so", async () => {
@@ -448,7 +450,7 @@ describe("online and offline recognition", () => {
     expect(lines(c)).toEqual(["[ऑडियो 1]"]);
   });
 
-  it("after a network error, online comes back only once the reconnect checks pass", async () => {
+  it("after a network error, 'वापस आ गया' only once the reconnect checks pass; on-device stays", async () => {
     const c = new ExamController(makeState());
     setClip(CLIP);
     vi.mocked(speech.speechServiceReady).mockResolvedValueOnce(false); // first check: not yet
@@ -461,13 +463,14 @@ describe("online and offline recognition", () => {
     // The first check is skipped while her listen is still being handled; the next
     // (3 s) says "not yet"; the one after (6 s) passes.
     await vi.advanceTimersByTimeAsync(3000);
-    expect(c.snapshot().connection).toBe("device");
+    expect(spoken()).not.toContain("इंटरनेट वापस आ गया।");
     await vi.advanceTimersByTimeAsync(3000);
-    expect(engine().setMode).toHaveBeenLastCalledWith("online");
-    expect(c.snapshot().connection).toBe("online");
+    expect(spoken()).toContain("इंटरनेट वापस आ गया।");
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline"); // on-device for the whole exam
+    expect(c.snapshot().connection).toBe("device");
     setClip(null);
-    await listen(c, "dictate", "फिर से ऑनलाइन");
-    expect(lines(c).at(-1)).toBe("फिर से ऑनलाइन");
+    await listen(c, "dictate", "फिर से इंटरनेट");
+    expect(lines(c).at(-1)).toBe("फिर से इंटरनेट");
   });
 
   it("the online event comes before the internet works: no switch, no 'वापस आ गया', her audio is kept", async () => {
@@ -531,7 +534,7 @@ describe("online and offline recognition", () => {
     }
   });
 
-  it("with offline Hindi the on-device engine keeps writing until online is confirmed", async () => {
+  it("with offline Hindi the on-device engine keeps writing, before and after the internet returns", async () => {
     const ready = vi.mocked(speech.speechServiceReady);
     ready.mockResolvedValue(false);
     try {
@@ -546,7 +549,8 @@ describe("online and offline recognition", () => {
       expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device, /);
       ready.mockResolvedValue(true);
       await vi.advanceTimersByTimeAsync(3000);
-      expect(engine().mode).toBe("online");
+      expect(spoken()).toContain("इंटरनेट वापस आ गया।");
+      expect(engine().mode).toBe("offline"); // stays on-device for the whole exam
     } finally {
       ready.mockResolvedValue(true);
     }
@@ -586,11 +590,11 @@ describe("online and offline recognition", () => {
       setClip(CLIP);
       await listen(c, "dictate", "", 1700);
       setClip(null);
-      await listen(c, "command", "इसे हटाओ");
+      await listen(c, "command", "इसे हटाओ"); // (text while offline: Chrome's default used on-device)
       c.networkChanged(true);
       ready.mockResolvedValue(true);
       await vi.advanceTimersByTimeAsync(3000);
-      expect(c.snapshot().connection).toBe("online");
+      expect(spoken()).toContain("इंटरनेट वापस आ गया।");
       expect(engine().recogniseClip).not.toHaveBeenCalled();
     } finally {
       ready.mockResolvedValue(true);
@@ -608,6 +612,99 @@ describe("online and offline recognition", () => {
     await listen(c, "dictate", "बीच में सेव हुआ उत्तर");
     expect(lines(c)).toEqual(["बीच में सेव हुआ उत्तर"]);
     expect(c.snapshot().state.log.some((l) => l.detail.startsWith("Q1 line 1: बीच में सेव हुआ उत्तर"))).toBe(true);
+  });
+
+  it("a masked pack ('downloadable') found by the silent check: on-device for the whole exam, nothing downloaded", async () => {
+    const w = globalThis as any;
+    const hadWindow = "window" in w;
+    if (!hadWindow) w.window = { setInterval, clearInterval, addEventListener() {}, removeEventListener() {} };
+    vi.mocked(speech.localHindiStatus).mockResolvedValueOnce("downloadable");
+    vi.mocked(speech.localEngineWorks).mockResolvedValueOnce(true);
+    try {
+      const c = new ExamController(makeState());
+      engine().localStatus = "downloadable";
+      await c.open();
+      await vi.advanceTimersByTimeAsync(0); // open() starts the check without waiting for it
+      expect(speech.installLocalHindi).not.toHaveBeenCalled();
+      expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+      expect(c.snapshot().connection).toBe("device"); // the badge says ऑफ़लाइन: on-device writes
+      await listen(c, "dictate", "शुरू से ऑन-डिवाइस");
+      expect(c.snapshot().state.segments[0].engine).toMatch(/^Chrome on-device, laptop online/);
+      c.dispose();
+    } finally {
+      if (!hadWindow) delete w.window;
+    }
+  });
+
+  it("text while offline in Chrome's default mode proves on-device: labelled, badge, then explicit", async () => {
+    const c = new ExamController(makeState());
+    engine().localStatus = "downloadable"; // masked; the silent check did not run or failed
+    c.networkChanged(false);
+    expect(c.snapshot().connection).toBe("audio");
+    engine().setMode.mockClear();
+    await listen(c, "dictate", "पौधे खाना बनाते हैं"); // the real case: Chrome wrote it anyway
+    expect(lines(c)).toEqual(["पौधे खाना बनाते हैं"]);
+    expect(c.snapshot().state.segments[0].engine).toBe("Chrome on-device (Chrome's own choice), laptop offline");
+    expect(c.snapshot().connection).toBe("device");
+    expect(engine().setMode).toHaveBeenLastCalledWith("offline"); // requested explicitly from now on
+    await listen(c, "dictate", "अब साफ़ तौर पर ऑन-डिवाइस");
+    expect(c.snapshot().state.segments[1].engine).toMatch(/^Chrome on-device, /);
+  });
+
+  it("explicit on-device refused on this page: Chrome's default is used, labelled truthfully, no flip-flop", async () => {
+    const c = new ExamController(makeState());
+    engine().localStatus = "downloadable";
+    c.networkChanged(false);
+    await listen(c, "dictate", "पहला"); // proof: default mode wrote while offline -> explicit requested
+    expect(engine().mode).toBe("offline");
+    setClip(CLIP);
+    engine().recogniseClip.mockResolvedValueOnce({ text: "डिफ़ॉल्ट ने लिखा", confidence: 0.9 });
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(2000);
+    engine().next = { text: "", confidence: 0, error: "unavailable" }; // language-not-supported
+    await c.toggle("dictate");
+    expect(engine().recogniseClip).toHaveBeenLastCalledWith(expect.any(Blob), "online"); // retried in default mode, offline
+    expect(lines(c)).toEqual(["पहला", "डिफ़ॉल्ट ने लिखा"]);
+    expect(c.snapshot().state.segments[1].engine).toBe("Chrome on-device (Chrome's own choice) (retry), laptop offline");
+    expect(engine().mode).toBe("online");
+    expect(c.snapshot().connection).toBe("device");
+    engine().setMode.mockClear();
+    setClip(null);
+    await listen(c, "dictate", "तीसरा");
+    expect(engine().setMode).not.toHaveBeenCalled(); // stays in default mode
+    expect(c.snapshot().state.segments[2].engine).toMatch(/^Chrome on-device \(Chrome's own choice\), /);
+    expect(c.snapshot().state.log.map((l) => l.detail)).toContain(
+      "Chrome refused explicit on-device recognition here; using Chrome's default mode",
+    );
+  });
+
+  it("the silent check interrupted by her first command runs again after it", async () => {
+    const w = globalThis as any;
+    const hadWindow = "window" in w;
+    if (!hadWindow) w.window = { setInterval, clearInterval, addEventListener() {}, removeEventListener() {} };
+    vi.mocked(speech.localHindiStatus).mockResolvedValueOnce("downloadable");
+    let release: (v: boolean) => void = () => {};
+    vi.mocked(speech.localEngineWorks)
+      .mockImplementationOnce(() => new Promise<boolean>((r) => (release = r))) // still running...
+      .mockResolvedValueOnce(true); // the recheck
+    try {
+      const c = new ExamController(makeState());
+      engine().localStatus = "downloadable";
+      await c.open();
+      await c.toggle("command"); // she starts "परीक्षा शुरू करो" during the check
+      release(false); // her recogniser aborted the check
+      await vi.advanceTimersByTimeAsync(0);
+      expect(engine().setMode).not.toHaveBeenCalledWith("offline");
+      engine().next = { text: "मदद", confidence: 0.9 };
+      await c.toggle("command");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(speech.localEngineWorks).toHaveBeenCalledTimes(2);
+      expect(engine().setMode).toHaveBeenLastCalledWith("offline");
+      expect(c.snapshot().connection).toBe("device");
+      c.dispose();
+    } finally {
+      if (!hadWindow) delete w.window;
+    }
   });
 
   it("a kept line that still gets no text stays as audio, with no message", async () => {

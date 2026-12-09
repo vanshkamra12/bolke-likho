@@ -19,6 +19,7 @@ import { SAY } from "./phrases";
 import {
   ChromeEngine,
   internetReachable,
+  localEngineWorks,
   localHindiStatus,
   speechServiceReady,
   Recorder,
@@ -47,6 +48,8 @@ import {
 /** Space starts and ends a dictation; Enter starts a command, which ends by itself. */
 export type ListenKind = "dictate" | "command";
 export type Connection = "online" | "device" | "audio";
+/** What to tell her when the engine changes. */
+type Announce = "offline" | "online" | "silent";
 
 /** What the app is waiting for her to answer. */
 type Pending =
@@ -120,7 +123,19 @@ export class ExamController {
   /** The Chrome engine (null with Sarvam): the app, not Chrome, picks online or offline. */
   private chrome: ChromeEngine | null = null;
   /** A mode change that waits for the listen in progress to finish. */
-  private pendingMode: { mode: ChromeMode; reason: string; announce: boolean } | null = null;
+  private pendingMode: { mode: ChromeMode; reason: string; announce: Announce } | null = null;
+  /** Chrome refused explicit on-device mode on this page (or it is broken): use its default. */
+  private explicitRefused = false;
+  /** Proof that Chrome's default mode used the on-device model by itself while offline. */
+  private defaultUsesDevice = false;
+  /** The Chrome mode that produced the text of the listen being handled… */
+  private textMode: ChromeMode | undefined;
+  /** …and whether the internet was down the whole time it was produced. */
+  private textOffline = false;
+  private netAtListenStart: "online" | "offline" | "reconnecting" = "online";
+  /** Listens started so far; tells whether one interrupted the silent on-device check. */
+  private listenStarts = 0;
+  private localCheckPending = false;
   /** Offline mode was chosen after a network error, not because the laptop went offline. */
   /**
    * Whether recognition can reach the internet. "reconnecting": the browser says
@@ -216,7 +231,7 @@ export class ExamController {
       needsResume: this.needsResume,
       waitingFor: this.pending ? this.pending.kind : null,
       heardUnclear: this.heardUnclear,
-      connection: this.net === "online" ? "online" : this.chrome?.mode === "offline" ? "device" : "audio",
+      connection: this.connection(),
     };
   }
 
@@ -300,7 +315,7 @@ export class ExamController {
       this.net = "offline";
       this.log("system", "Laptop went offline");
       this.commit();
-      this.requestMode("offline", "laptop went offline", true);
+      this.requestMode("offline", "laptop went offline", "offline");
       return;
     }
     this.log("system", "Laptop back online (online event; checking the connection)");
@@ -358,7 +373,8 @@ export class ExamController {
     this.log("system", `${this.chrome ? "Chrome speech service" : "Internet"} confirmed, ${this.secondsSinceReconnect()} s after the online event`);
     this.net = "online";
     this.awaitFirstWords = true;
-    if (this.chrome) this.requestMode("online", "internet confirmed", true); // "इंटरनेट वापस आ गया"
+    // With on-device Hindi it stays on-device (the whole exam); otherwise online again.
+    if (this.chrome) this.requestMode(this.preferredMode(), "internet confirmed", "online"); // "इंटरनेट वापस आ गया"
     else this.say(SAY.onlineMode);
     this.emit();
     void this.writeLate();
@@ -417,15 +433,67 @@ export class ExamController {
   private async prepareOffline() {
     const c = this.chrome;
     if (!c) return;
-    c.localStatus = await localHindiStatus();
+    let status = await localHindiStatus();
+    if ((status === "downloadable" || status === "downloading") && (await this.silentLocalCheck(status))) status = "available";
     if (this.disposed) return;
+    if (c.localStatus !== "available") c.localStatus = status; // (a recheck may already have found it)
     this.log("system", `Chrome offline Hindi: ${c.localStatus}`);
     this.commit();
-    if (typeof navigator !== "undefined" && navigator.onLine === false) this.requestMode("offline", "laptop offline at start", true);
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (this.preferredMode() === "offline") this.requestMode("offline", "on-device Hindi: used for the whole exam", offline ? "offline" : "silent");
+    else if (offline) this.requestMode("offline", "laptop offline at start", "offline");
+  }
+
+  /**
+   * "downloadable" may hide an installed model (Chrome masks it until this site
+   * calls install()). A silent explicit on-device recognition tells, with no
+   * download. If her own listen interrupts it, it runs again after that listen.
+   */
+  private async silentLocalCheck(status: string): Promise<boolean> {
+    if (this.listening || this.busy) {
+      this.localCheckPending = true;
+      return false;
+    }
+    const before = this.listenStarts;
+    const works = await localEngineWorks();
+    if (!works && this.listenStarts !== before) {
+      this.localCheckPending = true;
+      return false;
+    }
+    if (works) this.log("system", `Chrome on-device Hindi works on this laptop (silent check, nothing downloaded); Chrome reported "${status}"`);
+    return works;
+  }
+
+  /** The silent check was interrupted by her listen: run it again now. */
+  private async recheckLocal() {
+    const c = this.chrome;
+    this.localCheckPending = false;
+    if (!c || c.localReady || this.explicitRefused) return;
+    if (!(await this.silentLocalCheck(c.localStatus))) return;
+    c.localStatus = "available";
+    this.commit();
+    const offline = this.net !== "online";
+    this.requestMode("offline", "on-device Hindi: used for the whole exam", offline ? "offline" : "silent");
+  }
+
+  /**
+   * Never leave the choice to Chrome's default when the on-device model is known
+   * to work: it is then requested explicitly (processLocally) for the whole exam.
+   */
+  private preferredMode(): ChromeMode {
+    return this.chrome?.localReady && !this.explicitRefused ? "offline" : "online";
+  }
+
+  /** What is really writing her answer, for the badge. */
+  private connection(): Connection {
+    if (this.chrome?.mode === "offline") return "device";
+    if (this.net === "online") return "online";
+    // Offline in Chrome's default mode: only if it has proved to use the on-device model.
+    return this.defaultUsesDevice ? "device" : "audio";
   }
 
   /** Change mode now, or after the listen in progress. Offline needs the model. */
-  private requestMode(mode: ChromeMode, reason: string, announce: boolean) {
+  private requestMode(mode: ChromeMode, reason: string, announce: Announce) {
     if (!this.chrome) return;
     if (this.listening || this.busy) {
       this.pendingMode = { mode, reason, announce };
@@ -434,17 +502,39 @@ export class ExamController {
     this.applyMode(mode, reason, announce);
   }
 
-  private applyMode(wanted: ChromeMode, reason: string, announce: boolean) {
+  private applyMode(wanted: ChromeMode, reason: string, announce: Announce) {
     const c = this.chrome;
     if (!c) return;
-    const mode = wanted === "offline" && !c.localReady ? "online" : wanted;
+    const mode = wanted === "offline" && this.preferredMode() !== "offline" ? "online" : wanted;
     c.setMode(mode); // always a fresh recogniser
     this.log("system", `Recognition: ${c.name} (${reason})`);
     this.commit();
-    if (!announce) return;
-    // Without offline Hindi her audio will be kept, as it always was.
-    if (wanted === "offline") this.say(mode === "offline" ? SAY.offlineMode : SAY.audioKept);
-    else this.say(SAY.onlineMode);
+    // Going offline: on-device writing (explicit, or Chrome's proven own choice), or,
+    // without it, her audio will be kept, as it always was.
+    if (announce === "offline") this.say(this.connection() === "device" ? SAY.offlineMode : SAY.audioKept);
+    else if (announce === "online") this.say(SAY.onlineMode);
+  }
+
+  /**
+   * Text came back in Chrome's default mode while the internet is down: Chrome
+   * must have used its on-device model by itself. Label the line truthfully, show
+   * it on the badge, and request on-device explicitly from now on (unless Chrome
+   * refused that here).
+   */
+  private noteWhoWrote() {
+    const c = this.chrome;
+    if (!c || this.textMode !== "online" || !this.textOffline) return;
+    const retried = this.lineEngine.includes("(retry)");
+    this.lineEngine = this.engineLabel("offline", retried).replace("Chrome on-device", "Chrome on-device (Chrome's own choice)");
+    if (this.defaultUsesDevice && this.explicitRefused) return;
+    const first = !this.defaultUsesDevice;
+    this.defaultUsesDevice = true;
+    if (first) this.log("system", "Chrome wrote text while offline in its default mode: its on-device model works here");
+    if (!this.explicitRefused) {
+      c.localStatus = "available";
+      this.requestMode("offline", "on-device proven: now requested explicitly", "silent");
+    }
+    this.emit();
   }
 
   /**
@@ -461,12 +551,20 @@ export class ExamController {
       // decide when online is back; meanwhile offline mode if there is one. (Without
       // it, the kept-audio message comes with the [ऑडियो n] line.)
       this.startReconnect();
-      this.applyMode("offline", "network error", c.localReady); // "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"
+      this.applyMode("offline", "network error", this.preferredMode() === "offline" ? "offline" : "silent");
+    }
+    // Explicit on-device refused here (masked page) or broken: Chrome's default
+    // may still work, even offline, so it gets this clip and the next listens.
+    const refused = first.error === "unavailable" && used === "offline";
+    if (refused) {
+      this.explicitRefused = true;
+      this.log("system", "Chrome refused explicit on-device recognition here; using Chrome's default mode");
+      this.applyMode("online", "explicit on-device refused", "silent");
     }
     if (heldMs > RETRY_MAX_MS) return first;
     const other: ChromeMode = used === "online" ? "offline" : "online";
-    if (other === "offline" && !c.localReady) return first;
-    if (other === "online" && this.net !== "online") return first; // the online engine is not confirmed yet
+    if (other === "offline" && this.preferredMode() !== "offline") return first;
+    if (other === "online" && this.net !== "online" && !refused) return first; // the online engine is not confirmed yet
     // The replay takes as long as her clip: tell her, so she is not left in silence.
     // (The mic is closed here; say() would hold it back otherwise.)
     this.say(SAY.retrying);
@@ -474,9 +572,12 @@ export class ExamController {
     this.log("system", `Retried with ${other === "offline" ? "Chrome on-device" : "Chrome online"}: ${second.text ? "heard text" : `no text (${second.error ?? "nothing heard"})`}`);
     this.commit();
     if (!second.text.trim()) return { ...first, error: first.error ?? second.error };
-    // The other engine works where this one did not: use it from now on.
-    if (c.mode !== other) this.applyMode(other, "retry worked", false);
+    // On-device worked where Chrome's default did not: use it from now on. (Not the
+    // other way round: with on-device Hindi it stays on-device for the whole exam.)
+    if (other === "offline" && c.mode !== "offline") this.applyMode("offline", "retry worked", "silent");
     this.lineEngine = this.engineLabel(other, true);
+    this.textMode = other;
+    this.textOffline = this.net !== "online";
     return second;
   }
 
@@ -552,6 +653,8 @@ export class ExamController {
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
     this.listening = kind;
     this.listeningSince = Date.now();
+    this.netAtListenStart = this.net;
+    this.listenStarts++;
     this.deferred = [];
     this.interim = "";
     this.heardUnclear = "";
@@ -580,10 +683,13 @@ export class ExamController {
     try {
       const audio = await this.recorder.stop();
       this.lineEngine = this.engineLabel(this.chrome?.mode, false);
+      this.textMode = this.chrome?.mode;
       let heard = await this.recognise(audio);
+      this.textOffline = this.netAtListenStart !== "online" && this.net !== "online";
       this.interim = "";
       this.flushDeferred(); // the mic is fully closed now
       if (!heard.text.trim() && audio && heldMs >= QUICK_TAP_MS) heard = await this.retryOtherEngine(heard, audio, heldMs);
+      if (heard.text.trim()) this.noteWhoWrote();
       if (heard.text.trim() && this.awaitFirstWords && this.net === "online") {
         this.awaitFirstWords = false;
         this.log("system", `First words recognised after reconnecting, ${this.secondsSinceReconnect()} s after the online event`);
@@ -607,6 +713,7 @@ export class ExamController {
       }
       this.emit();
       await this.afterHold();
+      if (!this.listening && !this.busy && this.localCheckPending) void this.recheckLocal();
       if (!this.listening && !this.busy) void this.writeLate();
     }
   }
@@ -960,9 +1067,9 @@ export class ExamController {
    * and does not say which it used.
    */
   private engineLabel(mode: ChromeMode | undefined, retried: boolean): string {
-    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     const engine = !mode ? "Sarvam (server)" : mode === "offline" ? "Chrome on-device" : "Chrome online";
-    return `${engine}${retried ? " (retry)" : ""}, laptop ${offline ? "offline" : "online"}`;
+    const net = this.net === "reconnecting" ? "reconnecting" : this.net;
+    return `${engine}${retried ? " (retry)" : ""}, laptop ${net}`;
   }
 
   // ---- doubtful words ---------------------------------------------------------
