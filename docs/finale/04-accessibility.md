@@ -75,3 +75,29 @@ Must total: 11.5 h.
 9. Insert+Space, then Space. **Note:** does dictation still start?
 10. "उत्तर जमा करो" → "हाँ जमा करो". **Pass:** "जमा हो गया".
 11. Spare time: steps 2 to 4 in JAWS and Self-voicing mode.
+
+## 5. NVDA test results
+**Date:** 10–11 Dec 2026. Borrowed Windows 11 laptop (ASUS), NVDA 2026.3.2 (portable, "Continue running"), Chrome 158.0.8127.108, wired headphones, preview build 9876ebe. **Tester:** Vansh (sighted team member, not a blind user).
+
+**Passed**
+- NVDA reads the Setup page (landmarks, headings, labels, radios, system check 4/4).
+- Hindi read by the Microsoft Kalpana voice.
+- Screen-reader mode gives only NVDA's voice.
+- Start by voice, Q1 read in Hindi.
+- Ctrl stops NVDA and the app ignores it.
+- Dictation with NVDA on, nothing extra written.
+- F2.
+- "लाइन 1 सुनाओ / हटाओ", "वापस लाओ".
+- Enter twice fast is silent.
+- Alt+Tab mid-dictation closes the mic and keeps the words.
+- Submit → "जमा हो गया".
+
+**Not tested**
+- NVDA key + Space (this laptop has no usable Insert key).
+
+**Fresh-laptop findings**
+- Offline Hindi turned on in 30–40 s.
+- Windows had no Hindi voice: Settings → Speech → "Add voices" → Hindi showed 0 MB and failed; adding Hindi under Language & region (Text-to-speech ticked, display language unticked) worked after an NVDA restart.
+- eSpeak NG's Hindi was unclear to a Hindi speaker.
+- With NVDA's voice set to David, automatic language switching skipped the Hindi words; setting the voice to Kalpana worked.
+- Self-voicing is the default and resets after "discard test"; with NVDA running in Self-voicing, two voices speak (NVDA plus the app's Microsoft Hemant).

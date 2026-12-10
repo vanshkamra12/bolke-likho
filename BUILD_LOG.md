@@ -34,3 +34,7 @@ Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/fi
 ### How we used Wispr Flow while building
 
 _Team: write here only what really happened (for example, which prompts or notes you dictated with Flow, and on which day). Leave it empty rather than estimate. Wispr Flow has no public API, and the app does not integrate with Flow beyond Flow typing into the question-paper box like a keyboard._
+
+## 10–11 Dec 2026
+
+- NVDA test on a borrowed Windows 11 laptop (NVDA 2026.3.2, Chrome 158, preview build `9876ebe`) by Vansh, a sighted team member, not a blind user: 11 checks passed, NVDA key + Space not tested, and Hindi-voice setup problems found on the fresh laptop. Results: `docs/finale/04-accessibility.md`, section 5.
