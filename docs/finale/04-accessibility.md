@@ -92,6 +92,8 @@ Must total: 11.5 h.
 - Alt+Tab mid-dictation closes the mic and keeps the words.
 - Submit → "जमा हो गया".
 
+Offline test passed on the same Windows laptop: Wi-Fi off with the tab open, Screen-reader mode, the start command and one dictated Hindi sentence were written correctly.
+
 **Not tested**
 - NVDA key + Space (this laptop has no usable Insert key).
 
