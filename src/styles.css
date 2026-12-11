@@ -1,26 +1,26 @@
 /* BolKe Likho — one stylesheet. "Kalam aur Kaagaz" (pen and paper): ink on paper,
-   a red margin line, haldi rules. Fonts are bundled (main.tsx), so it works offline;
+   peacock-teal accents, haldi step numbers. Fonts are bundled (main.tsx), so it works offline;
    system fonts stay as fallbacks. Spacing scale: 4 · 8 · 12 · 16 · 24 · 32 · 48 · 64 */
 :root {
-  --bg: #fbf6ec; /* paper */
+  --bg: #f1e8d6; /* warm sand page; cards stay #FFFDF8 */
   --surface: #fffdf8;
   --ink: #1a1a1a;
   --ink-2: #2e2b26;
   --muted: #5a554c; /* 7.0:1 on paper */
   --line: #e3d7bf;
   --line-strong: #8c7d62; /* input and button borders: 4.0:1 on white, 3.7:1 on paper */
-  --accent: #1f3a93; /* ink blue: 9.5:1 on paper */
-  --accent-hover: #172c70;
-  --accent-soft: #e8ecf7;
+  --accent: #0e5a63; /* peacock teal: 7.7:1 on cards, 6.4:1 on the page */
+  --accent-hover: #0a474e;
+  --accent-soft: #e3f0ee;
   --ok: #1b6a3a;
   --ok-soft: #e4f1e8;
   --bad: #c8102e; /* red margin: 5.3:1 on paper */
   --bad-soft: #fcebed;
-  --margin-red: #c8102e;
-  --haldi: #f2b705; /* rules and step-number fill only, always with black text */
+  --margin-red: #c8102e; /* the result-code stamp */
+  --haldi: #f2b705; /* step-number fill and the warning rule only, always with black text */
   --yellow: #ffd400;
   --radius: 4px;
-  --shadow: 0 1px 0 #e6dcc6, 0 6px 18px rgba(60, 40, 10, 0.08);
+  --shadow: 0 1px 2px rgba(60, 40, 10, 0.06), 0 8px 24px rgba(60, 40, 10, 0.1);
   --sans: "Mukta", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Devanagari", "Nirmala UI", Mangal, sans-serif;
   --deva: "Mukta", "Noto Sans Devanagari", "Nirmala UI", "Kohinoor Devanagari", Mangal, system-ui, sans-serif;
   --kalam: "Tiro Devanagari Hindi", "Noto Serif Devanagari", "Iowan Old Style", Georgia, serif;
@@ -61,7 +61,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 
 /* ---------- Setup (teacher) ---------- */
 .setup { max-width: 1120px; margin: 0 auto; padding: 40px 32px 64px; }
-.brand { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 24px; margin-bottom: 32px; border-bottom: 2px solid var(--haldi); }
+.brand { display: flex; gap: 16px; align-items: flex-start; padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
 .brand .mark { width: 56px; height: 56px; flex: none; margin-top: 6px; }
 /* "बोलके लिखो" big on top, "BolKe Likho" beneath: order only, the markup is unchanged. */
 .brand h1 { display: flex; flex-direction: column; margin: 0 0 8px; font-size: 18px; line-height: 1.3; font-weight: 600; color: var(--muted); letter-spacing: 0.02em; }
@@ -69,9 +69,7 @@ code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-si
 .brand p { margin: 0; max-width: 64ch; color: var(--ink-2); font-size: 17px; line-height: 1.55; }
 
 .setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 32px; align-items: start; }
-.steps { position: relative; display: flex; flex-direction: column; gap: 20px; counter-reset: step; padding-left: 28px; }
-/* The red margin line of an exercise book. */
-.steps::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 2px; background: var(--margin-red); }
+.steps { display: flex; flex-direction: column; gap: 20px; counter-reset: step; }
 .side { display: flex; flex-direction: column; gap: 16px; }
 
 .card, .panel { background: var(--surface); border: 0; border-radius: var(--radius); box-shadow: var(--shadow); }
@@ -113,7 +111,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .test .primary { font-size: 16px; padding: 10px 12px; }
 .test-out {
   min-height: 40px; display: flex; align-items: center; margin: 0; padding: 8px 12px; border-radius: var(--radius);
-  background: var(--bg); border: 1px solid var(--line); color: var(--ink-2); font-size: 14.5px; line-height: 1.45;
+  background: #f8f3e8; border: 1px solid var(--line); color: var(--ink-2); font-size: 14.5px; line-height: 1.45;
 }
 .test-out.idle { color: var(--muted); background: transparent; border-style: dashed; }
 .engine { margin-top: 4px; }
@@ -146,18 +144,12 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .voice-mode label { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; line-height: 1.45; font-weight: 400; cursor: pointer; }
 .voice-mode input[type="radio"] { width: auto; flex: none; margin: 4px 0 0; padding: 0; cursor: pointer; }
 
-/* Start exam is the hero: an ink-blue block with a white, full-width button. */
-.start { background: var(--accent); color: #fff; }
-.start .step-head h2 { color: #fff; }
-.start .step-head p, .start .hint { color: #e6eaf6; } /* 8.4:1 on ink blue */
-.start .step-num { background: var(--haldi); color: #000; }
-.start kbd { background: #fff; color: var(--ink); border-color: #c9d0e6; }
-.start :focus-visible { outline-color: #fff; } /* ink-blue focus would vanish on the blue block */
+/* Start exam: a normal card with a teal top border and a full-width teal button. */
+.start { border-top: 6px solid var(--accent); }
 .start-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-.start-row .primary { flex: 1 1 100%; padding: 18px 30px; font-size: 22px; font-weight: 700; background: #fff; color: var(--accent); }
-.start-row .primary:hover:not(:disabled) { background: #f0f3fb; }
-.start-row .primary:disabled { background: transparent; color: #fff; border: 2px dashed #c9d0e6; }
+.start-row .primary { flex: 1 1 100%; padding: 18px 30px; font-size: 22px; font-weight: 700; }
 .start-row .hint { flex: 1 1 260px; margin: 0; font-size: 15px; }
+.start .hint { color: var(--ink-2); } /* dark ink on the card: 13.9:1 */
 
 .panel h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
@@ -340,11 +332,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .recover h1 { font-size: 24px; }
 
 .paper {
-  position: relative; background: var(--surface); border: 0; border-radius: var(--radius); padding: 48px 56px 40px 72px; margin-top: 16px;
+  background: var(--surface); border: 0; border-radius: var(--radius); padding: 48px 56px 40px; margin-top: 16px;
   box-shadow: var(--shadow);
 }
-/* Red margin line, as in an answer book. */
-.paper::before { content: ""; position: absolute; left: 48px; top: 0; bottom: 0; width: 2px; background: var(--margin-red); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .paper-head { text-align: center; padding-bottom: 18px; margin-bottom: 20px; border-bottom: 4px double var(--ink); }
 .paper-kicker { margin: 0 0 8px; font-size: 11.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 .paper h1 { margin: 0; font-family: var(--kalam); font-size: 34px; font-weight: 400; line-height: 1.3; }
@@ -406,8 +396,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 @media (max-width: 760px) {
   .script { padding: 0 12px 48px; }
   .toolbar { flex-direction: column; align-items: stretch; }
-  .paper { padding: 28px 20px 28px 36px; }
-  .paper::before { left: 22px; }
+  .paper { padding: 28px 20px; }
   .ans { padding-left: 4px; }
   .stats { grid-template-columns: 1fr 1fr; }
   .segs li { grid-template-columns: 150px 1fr; }
@@ -418,8 +407,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   :root, body { background: #fff; }
   .no-print { display: none !important; }
   .script { padding: 0; max-width: none; }
-  .paper { border: 0; padding: 0 0 0 10mm; margin: 0; box-shadow: none; border-radius: 0; background: #fff; }
-  .paper::before { left: 4mm; }
+  .paper { border: 0; padding: 0; margin: 0; box-shadow: none; border-radius: 0; background: #fff; }
   .meta th { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .paper-head { padding-bottom: 14px; margin-bottom: 16px; }
   .qa { margin-top: 22px; }
