@@ -195,6 +195,7 @@ export default function Setup({ onStart, tab = "ok" }: { onStart: (c: ExamConfig
             </span>
           </h1>
           <p>Set up the paper, test the microphone, then hand the laptop to the student.</p>
+          <p>A voice exam scribe for blind and low-vision students: answers spoken in Hindi, saved with audio.</p>
         </div>
       </header>
 
