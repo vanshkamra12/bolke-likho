@@ -49,7 +49,7 @@ export const COMMANDS: Record<CommandId, string[]> = {
   readLine: ["लाइन # सुनाओ", "लाइन # पढ़ो", "पंक्ति # सुनाओ", "पंक्ति # पढ़ो", "line # सुनाओ", "read line #",
     "line # sunao", "line # suno", "line # padho", "line # read"],
   deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #",
-    "line # hatao", "line # delete", "line # attack", "लाइन # अटैक"],
+    "line # hatao", "line # delete", "line # attack", "लाइन # अटैक", "लाइन # मिटाओ", "लाइन # मिटा दो", "पंक्ति # मिटाओ"],
   whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
   faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
   slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
@@ -231,7 +231,25 @@ export function parseReplace(heard: string): { x: string; y: string; exact: bool
 }
 
 export const HELP_TEXT =
-  "उत्तर लिखवाने के लिए स्पेस दबाइए, बोलिए, फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। " +
+  "उत्तर लिखवाने के लिए स्पेस दबाइए, बीप के बाद बोलिए, रोकने के लिए फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। " +
   "एफ़ टू दबाने पर: आप कहाँ हैं। कोई और बटन दबाने पर आवाज़ रुक जाती है। " +
-  "आदेश हैं: प्रश्न दो पढ़ो। अगला प्रश्न। पूरा उत्तर सुनाओ। आखिरी लाइन सुनाओ। इसे हटाओ। वापस लाओ। कितना समय बचा है। उत्तर जमा करो। " +
-  "बाकी आदेश शिक्षक स्क्रीन पर देख सकते हैं।";
+  "आदेश हैं: प्रश्न दो पढ़ो। अगला प्रश्न। पूरा उत्तर सुनाओ। लाइन दो सुनाओ। लाइन दो हटाओ। इसे हटाओ। वापस लाओ। कितना समय बचा है। उत्तर जमा करो। " +
+  "बाकी आदेश शिक्षक Setup पेज पर देख सकते हैं।";
+
+/** Every command, grouped for the teacher's "All voice commands" list on Setup. */
+export const COMMAND_GROUPS: { title: string; ids: CommandId[] }[] = [
+  { title: "प्रश्न", ids: ["start", "readQuestion", "repeatQuestion", "next", "prev", "whereAmI"] },
+  { title: "सुनना", ids: ["lastLine", "fullAnswer", "readLine"] },
+  { title: "बदलना", ids: ["delete", "deleteLine", "undo", "replace", "checkWords"] },
+  { title: "समय और मदद", ids: ["time", "help", "repeat", "faster", "slower"] },
+  { title: "जमा करना", ids: ["submit", "yes", "no"] },
+];
+
+/**
+ * The Hindi (Devanagari) phrases for a command, straight from COMMANDS, with "#"
+ * shown as "दो". The first is the one the app reads back.
+ */
+export function commandPhrases(id: CommandId): string[] {
+  if (id === "replace") return ["पौधे को पेड़ से बदलो", "पौधे की जगह पेड़ लिखो"]; // parsed by parseReplace
+  return COMMANDS[id].filter((v) => /[\u0900-\u097F]/.test(v)).map((v) => v.replace("#", "दो"));
+}

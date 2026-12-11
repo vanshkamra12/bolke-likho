@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bareLineNumber, looksLikeCommand, matchCommand, onlyYesNo, parseReplace, yesNo } from "./commands";
+import { bareLineNumber, COMMAND_GROUPS, COMMANDS, commandPhrases, HELP_TEXT, looksLikeCommand, matchCommand, onlyYesNo, parseReplace, yesNo } from "./commands";
 import { findFlags, nearGlossary, parseGlossary, parseQuestions } from "./flags";
 import { applySpokenPunctuation, digitsToHindiWords, extractNumber, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 
@@ -138,6 +138,39 @@ describe("added phrasings: मिटाओ, मिटा दो, उत्तर
     ]) {
       expect(looksLikeCommand(heard), heard).toBeNull();
     }
+  });
+});
+
+describe("लाइन N मिटाओ / मिटा दो", () => {
+  it("deletes that line", () => {
+    for (const [heard, n] of [["लाइन 2 मिटाओ", 2], ["लाइन दो मिटा दो", 2], ["लाइन तीन मिटाओ", 3], ["पंक्ति 1 मिटाओ", 1], ["लाइन 4 मिटा दो", 4]] as const) {
+      const m = matchCommand(heard);
+      expect([m.id, m.n, m.decision], heard).toEqual(["deleteLine", n, "run"]);
+    }
+  });
+
+  it("does nothing when negated, and stays an answer in a dictated sentence", () => {
+    for (const heard of ["मत मिटाओ", "लाइन 2 मत मिटाओ", "लाइन दो मत मिटा दो", "इसे मत मिटाओ"]) {
+      expect(matchCommand(heard).id, heard).toBeNull();
+    }
+    expect(looksLikeCommand("उसने कॉपी की दूसरी लाइन 2 बार मिटाकर फिर से साफ़ लिखी")).toBeNull();
+  });
+});
+
+describe("the teacher's command list", () => {
+  it("lists every command once, from COMMANDS", () => {
+    const listed = COMMAND_GROUPS.flatMap((g) => g.ids);
+    expect([...listed].sort()).toEqual(Object.keys(COMMANDS).sort());
+    for (const id of listed) expect(commandPhrases(id).length, id).toBeGreaterThan(0);
+    expect(commandPhrases("deleteLine")).toContain("लाइन दो मिटाओ");
+    expect(commandPhrases("readQuestion")[0]).toBe("प्रश्न दो पढ़ो");
+  });
+
+  it("every command in HELP is a real command", () => {
+    const short = HELP_TEXT.split("आदेश हैं: ")[1].split("बाकी आदेश")[0].split("।").map((s) => s.trim()).filter(Boolean);
+    expect(short).toHaveLength(9);
+    for (const phrase of short) expect(matchCommand(phrase).decision, phrase).toBe("run");
+    expect(HELP_TEXT).toMatch(/बाकी आदेश शिक्षक Setup पेज पर देख सकते हैं।$/);
   });
 });
 

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { EngineKind, ExamConfig, VoiceMode } from "../types";
 import { parseGlossary, parseQuestions } from "../lib/flags";
+import { COMMAND_GROUPS, commandPhrases } from "../lib/commands";
 import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 
@@ -438,6 +439,20 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
               </div>
             </dl>
             <p className="hint">She hears a short confirmation after each answer and can ask for it to be read back. A doubtful word changes only if she confirms it.</p>
+            <details className="all-commands">
+              <summary>All voice commands</summary>
+              <p className="hint">Said after Enter. The first phrase in each line is the one the app reads back.</p>
+              {COMMAND_GROUPS.map((g) => (
+                <div key={g.title} className="command-group">
+                  <h3 lang="hi">{g.title}</h3>
+                  <ul lang="hi">
+                    {g.ids.map((id) => (
+                      <li key={id}>{commandPhrases(id).join(" / ")}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </details>
           </section>
         </aside>
       </div>

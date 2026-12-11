@@ -270,6 +270,12 @@ def main():
         page.wait_for_selector("text=Start exam")
         check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
+        check("Setup: 'All voice commands' starts collapsed", page.locator("details.all-commands").get_attribute("open") is None)
+        page.click("details.all-commands summary")
+        cmds = page.inner_text("details.all-commands")
+        check("Setup: 'All voice commands' lists every group, from the real commands",
+              all(t in cmds for t in ["प्रश्न", "सुनना", "बदलना", "समय और मदद", "जमा करना", "लाइन दो मिटाओ", "पौधे को पेड़ से बदलो", "उत्तर जमा करो"]), cmds[:300])
+        page.click("details.all-commands summary")
         check("Sarvam row: no .env instructions for the teacher, 5 checks",
               ".env" not in page.inner_text(".checks") and "Not set up on this laptop; the free Chrome engine is used." in page.inner_text(".checks")
               and page.locator(".checks > *").count() == 5, page.inner_text(".checks"))
