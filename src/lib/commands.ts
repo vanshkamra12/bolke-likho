@@ -33,23 +33,26 @@ export const COMMANDS: Record<CommandId, string[]> = {
     // common regional pronunciations of प्रश्न
     "परसन # पढ़ो", "प्रसन # पढ़ो", "परस्न # पढ़ो"],
   repeatQuestion: ["प्रश्न दोबारा पढ़ो", "प्रश्न फिर से पढ़ो", "सवाल दोबारा पढ़ो", "repeat question", "प्रश्न पढ़ो"],
-  next: ["अगला प्रश्न", "अगला सवाल", "next question", "नेक्स्ट क्वेश्चन", "next"],
-  prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन"],
+  next: ["अगला प्रश्न", "अगला सवाल", "next question", "नेक्स्ट क्वेश्चन", "next", "आगे वाला प्रश्न", "आगे वाला सवाल"],
+  prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन", "पीछे वाला प्रश्न", "पीछे वाला सवाल"],
   lastLine: ["आखिरी लाइन सुनाओ", "आखिरी लाइन", "last line", "लास्ट लाइन", "लास्ट लाइन सुनाओ"],
   fullAnswer: ["पूरा उत्तर सुनाओ", "पूरा जवाब सुनाओ", "उत्तर सुनाओ", "उत्तर पढ़ो", "read answer", "full answer"],
-  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो", "ise hatao", "hatao", "मिटाओ", "मिटा दो"],
+  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो", "ise hatao", "hatao", "मिटाओ", "मिटा दो", "इसको हटा दो", "इसे हटा दो", "इसको हटाओ"],
   undo: ["वापस लाओ", "undo", "अनडू", "wapas lao", "vapas lao"],
   checkWords: ["शब्द जाँचो", "शब्द चेक करो", "check words", "चेक वर्ड्स"],
   time: ["कितना समय बचा है", "समय कितना बचा है", "कितना टाइम बचा है", "time left", "टाइम"],
-  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट"],
+  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट", "दोबारा सुनाओ"],
   help: ["मदद", "मदद करो", "help", "हेल्प"],
   submit: ["उत्तर जमा करो", "जमा करो", "submit", "सबमिट", "सबमिट करो"],
   // Chrome's hi-IN recogniser often writes "लाइन 1 सुनाओ / हटाओ" in English letters,
   // and has been heard to turn हटाओ into "attack" ("Line one attack").
+  // "#" before लाइन is an ordinal: "पहली / दूसरी / तीसरी लाइन सुनाओ" (text.ts reads them as 1, 2, 3).
   readLine: ["लाइन # सुनाओ", "लाइन # पढ़ो", "पंक्ति # सुनाओ", "पंक्ति # पढ़ो", "line # सुनाओ", "read line #",
-    "line # sunao", "line # suno", "line # padho", "line # read"],
+    "line # sunao", "line # suno", "line # padho", "line # read",
+    "# लाइन सुनाओ", "# लाइन पढ़ो", "# पंक्ति सुनाओ"],
   deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #",
-    "line # hatao", "line # delete", "line # attack", "लाइन # अटैक", "लाइन # मिटाओ", "लाइन # मिटा दो", "पंक्ति # मिटाओ"],
+    "line # hatao", "line # delete", "line # attack", "लाइन # अटैक", "लाइन # मिटाओ", "लाइन # मिटा दो", "पंक्ति # मिटाओ",
+    "# लाइन हटाओ", "# लाइन हटा दो", "# पंक्ति हटाओ", "# लाइन मिटाओ"],
   whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
   faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
   slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
@@ -251,5 +254,6 @@ export const COMMAND_GROUPS: { title: string; ids: CommandId[] }[] = [
  */
 export function commandPhrases(id: CommandId): string[] {
   if (id === "replace") return ["पौधे को पेड़ से बदलो", "पौधे की जगह पेड़ लिखो"]; // parsed by parseReplace
-  return COMMANDS[id].filter((v) => /[\u0900-\u097F]/.test(v)).map((v) => v.replace("#", "दो"));
+  // "# लाइन …" is an ordinal phrasing: shown as "दूसरी लाइन …", not "दो लाइन …" (two lines).
+  return COMMANDS[id].filter((v) => /[\u0900-\u097F]/.test(v)).map((v) => (v.startsWith("#") ? v.replace("#", "दूसरी") : v.replace("#", "दो")));
 }

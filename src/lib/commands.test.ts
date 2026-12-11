@@ -417,3 +417,64 @@ describe("Setup refilled after a test", () => {
     expect(parseGlossary(glossaryToText(terms))).toEqual(terms);
   });
 });
+
+describe("more natural phrasings", () => {
+  it("run the right command, with the line number from पहली / दूसरी / तीसरी", () => {
+    const cases: [string, string, number?][] = [
+      ["पहली लाइन सुनाओ", "readLine", 1],
+      ["दूसरी लाइन सुनाओ", "readLine", 2],
+      ["तीसरी लाइन पढ़ो", "readLine", 3],
+      ["पहली लाइन हटाओ", "deleteLine", 1],
+      ["दूसरी लाइन हटा दो", "deleteLine", 2],
+      ["तीसरी लाइन हटाओ", "deleteLine", 3],
+      ["इसको हटा दो", "delete"],
+      ["इसे हटा दो", "delete"],
+      ["दोबारा सुनाओ", "repeat"],
+      ["आगे वाला प्रश्न", "next"],
+      ["पीछे वाला प्रश्न", "prev"],
+      ["आगे वाला सवाल", "next"],
+    ];
+    for (const [heard, id, n] of cases) {
+      const m = matchCommand(heard);
+      expect([m.id, m.decision, m.n], heard).toEqual([id, "run", n]);
+    }
+  });
+
+  it("the old phrasings still mean the same", () => {
+    expect([matchCommand("लाइन 2 हटाओ").id, matchCommand("लाइन 2 हटाओ").n]).toEqual(["deleteLine", 2]);
+    expect(matchCommand("इसे हटाओ").id).toBe("delete");
+    expect(matchCommand("दोहराओ").id).toBe("repeat");
+    expect(matchCommand("प्रश्न दोबारा पढ़ो").id).toBe("repeatQuestion");
+    expect(matchCommand("अगला प्रश्न").id).toBe("next");
+  });
+
+  it("negated, they never delete", () => {
+    for (const heard of ["दूसरी लाइन मत हटाओ", "इसको मत हटा दो"]) expect(matchCommand(heard).id, heard).toBeNull();
+    // "नहीं" alone is the "no" answer, so this one reads as a no: still nothing is deleted.
+    expect(matchCommand("इसको नहीं हटाना").id).toBe("no");
+  });
+
+  it("ordinary answer sentences with these words are written, not taken as commands", () => {
+    for (const heard of [
+      "पहली लाइन में कवि प्रकृति की सुंदरता का वर्णन करता है",
+      "दूसरी लाइन से पता चलता है कि किसान बहुत गरीब था",
+      "कविता की तीसरी लाइन में बारिश का ज़िक्र है",
+      "मैंने पहली लाइन में परिभाषा लिखी है और दूसरी में उदाहरण",
+      "सरकार ने बाज़ार से रुकावटें हटा दीं ताकि व्यापार बढ़े",
+      "पेड़ों को हटा देने से मिट्टी का कटाव बढ़ता है",
+      "शिक्षक ने कहानी दोबारा सुनाई तो सबको समझ आ गई",
+      "आगे वाले डिब्बे में बैठे लोग स्टेशन पर उतर गए",
+      "पीछे वाले घर में एक बूढ़ी औरत रहती थी जो कहानियाँ सुनाती थी",
+      "दूसरा कारण चर्बी वाले कारतूस थे",
+      "पहला विश्व युद्ध 1914 में शुरू हुआ",
+    ]) {
+      expect(looksLikeCommand(heard), heard).toBeNull();
+    }
+  });
+
+  it("the teacher's list shows the ordinal phrasing as दूसरी, not दो (two)", () => {
+    expect(commandPhrases("readLine")).toContain("दूसरी लाइन सुनाओ");
+    expect(commandPhrases("deleteLine")).toContain("दूसरी लाइन हटाओ");
+    expect(commandPhrases("readLine").some((p) => p.startsWith("दो लाइन"))).toBe(false);
+  });
+});
