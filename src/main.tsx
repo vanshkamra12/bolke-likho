@@ -3,6 +3,15 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import Bench from "./screens/Bench";
 import { clearState } from "./lib/storage";
+// Fonts bundled with the app (no CDN), Latin and Devanagari only. The result file does not use them.
+import "@fontsource/tiro-devanagari-hindi/latin-400.css";
+import "@fontsource/tiro-devanagari-hindi/devanagari-400.css";
+import "@fontsource/mukta/latin-400.css";
+import "@fontsource/mukta/devanagari-400.css";
+import "@fontsource/mukta/latin-600.css";
+import "@fontsource/mukta/devanagari-600.css";
+import "@fontsource/mukta/latin-700.css";
+import "@fontsource/mukta/devanagari-700.css";
 import "./styles.css";
 
 // ?reset clears the saved exam and its audio: the way out if a damaged save
