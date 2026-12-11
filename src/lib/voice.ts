@@ -140,7 +140,7 @@ export function stopSpeaking() {
 // marked stuck: three low beeps for the student and a banner for the teacher.
 // Dictation does not use the voice, so answers are still written and saved.
 
-const START_MS = 2000;
+const START_MS = 3000;
 let stuck = false;
 const stuckListeners = new Set<(stuck: boolean) => void>();
 
@@ -206,7 +206,8 @@ function speakOne(part: string, rate: number): Promise<void> {
         else finish();
       };
       clearTimeout(timer);
-      timer = setTimeout(guard, 2000 + part.length * 120);
+      // Never before the start watchdog below: a short part ended by this net would skip the retry.
+      timer = setTimeout(guard, Math.max(2000 + part.length * 120, START_MS + 500));
       // Not started in time: cancel and try once more, or give up and mark the voice stuck.
       watchdog = setTimeout(() => {
         if (finished) return;

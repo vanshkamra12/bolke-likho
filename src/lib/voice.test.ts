@@ -122,19 +122,19 @@ describe("stuck voice watchdog", () => {
     delete g.SpeechSynthesisUtterance;
   });
 
-  it("cancels and retries once after 2 s, then marks the voice stuck; a later start clears it", async () => {
+  it("cancels and retries once after 3 s, then marks the voice stuck; a later start clears it", async () => {
     const { calls, state } = stubSynth();
     const voice = await import("./voice");
     const changes: boolean[] = [];
     voice.onVoiceStuck((s) => changes.push(s));
 
     const first = voice.speak("प्रश्न 1।");
-    await vi.advanceTimersByTimeAsync(1900);
+    await vi.advanceTimersByTimeAsync(2900);
     expect(calls).toEqual(["speak प्रश्न 1।"]);
-    await vi.advanceTimersByTimeAsync(300); // 2 s without onstart: cancel, 100 ms, retry
+    await vi.advanceTimersByTimeAsync(300); // 3 s without onstart: cancel, 100 ms, retry
     expect(calls).toEqual(["speak प्रश्न 1।", "cancel", "speak प्रश्न 1।"]);
     expect(voice.voiceStuck()).toBe(false);
-    await vi.advanceTimersByTimeAsync(2000); // the retry did not start either
+    await vi.advanceTimersByTimeAsync(3000); // the retry did not start either
     await first;
     expect(voice.voiceStuck()).toBe(true);
     expect(changes).toEqual([true]);
@@ -143,7 +143,7 @@ describe("stuck voice watchdog", () => {
     // While stuck, a reply gets one try (no retry), and the earcon is not repeated.
     calls.length = 0;
     const second = voice.speak("प्रश्न 2।");
-    await vi.advanceTimersByTimeAsync(2100);
+    await vi.advanceTimersByTimeAsync(3100);
     await second;
     expect(calls).toEqual(["speak प्रश्न 2।"]);
     expect(changes).toEqual([true]);
@@ -163,12 +163,22 @@ describe("stuck voice watchdog", () => {
     const { calls, state } = stubSynth();
     const voice = await import("./voice");
     const done = voice.speak("नमस्ते।");
-    await vi.advanceTimersByTimeAsync(2050);
+    await vi.advanceTimersByTimeAsync(3050);
     state.starts = true; // the retry, 100 ms after cancel(), starts
     await vi.advanceTimersByTimeAsync(200);
     await done;
     expect(calls).toEqual(["speak नमस्ते।", "cancel", "speak नमस्ते।"]);
     expect(voice.voiceStuck()).toBe(false);
+  });
+
+  it("a short reply that never starts is retried and marked stuck too", async () => {
+    const { calls } = stubSynth();
+    const voice = await import("./voice");
+    const done = voice.speak("हाँ।"); // its end-safety-net alone would fire at 2.5 s
+    await vi.advanceTimersByTimeAsync(6300);
+    await done;
+    expect(calls).toEqual(["speak हाँ।", "cancel", "speak हाँ।"]);
+    expect(voice.voiceStuck()).toBe(true);
   });
 
   it("a key press during the wait stops it without a retry", async () => {
@@ -187,7 +197,7 @@ describe("stuck voice watchdog", () => {
     stubSynth();
     const voice = await import("./voice");
     const done = voice.speak("नमस्ते।");
-    await vi.advanceTimersByTimeAsync(4200);
+    await vi.advanceTimersByTimeAsync(6300);
     await done;
     expect(voice.voiceStuck()).toBe(true);
     voice.setVoiceMode("screenreader");

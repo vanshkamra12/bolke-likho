@@ -41,7 +41,7 @@ No clip returned an engine error. Chrome on-device and Chrome default mode gave 
   - punctuation is ignored.
 
   Nothing else is normalised. In particular, long and short vowels (की/कि) still count as errors.
-- **Where the bench code lives.** It is on branch `bench-sarvam`, not on this branch.
+- **Where the bench code lives.** It was written on branch `bench-sarvam` and is now on this branch too (merged in `888ba2f`). The bench page is `?bench`.
 
 ## Limits
 
