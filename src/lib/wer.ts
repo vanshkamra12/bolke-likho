@@ -30,9 +30,9 @@ export interface WordScore {
 }
 
 /** Word-level Levenshtein alignment of reference and recognised text. */
-export function wordErrors(reference: string, recognised: string): WordScore {
-  const r = scoringWords(reference);
-  const h = scoringWords(recognised);
+export function wordErrors(reference: string, recognised: string, words: (t: string) => string[] = scoringWords): WordScore {
+  const r = words(reference);
+  const h = words(recognised);
   const d: number[][] = Array.from({ length: r.length + 1 }, (_, i) => [i, ...Array(h.length).fill(0)]);
   for (let j = 1; j <= h.length; j++) d[0][j] = j;
   for (let i = 1; i <= r.length; i++)
@@ -65,9 +65,13 @@ export function wordErrors(reference: string, recognised: string): WordScore {
 }
 
 /** Character errors over the scoring words (spaces not counted) and the reference length. */
-export function charErrors(reference: string, recognised: string): { n: number; errors: number } {
-  const r = [...scoringWords(reference).join("")];
-  const h = [...scoringWords(recognised).join("")];
+export function charErrors(
+  reference: string,
+  recognised: string,
+  words: (t: string) => string[] = scoringWords,
+): { n: number; errors: number } {
+  const r = [...words(reference).join("")];
+  const h = [...words(recognised).join("")];
   let prev = Array.from({ length: h.length + 1 }, (_, j) => j);
   for (let i = 1; i <= r.length; i++) {
     const cur = [i];

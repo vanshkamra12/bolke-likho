@@ -2,9 +2,12 @@
 // Zero dependencies (Node 20+). Starts without any keys.
 //
 //   GET  /api/health  -> { ok: true }
-//   GET  /api/config  -> { sarvam: boolean }  (is SARVAM_API_KEY set?)
+//   GET  /api/config  -> { sarvam: boolean, model }  (is SARVAM_API_KEY set?)
 //   POST /api/stt     -> forwards one audio clip to Sarvam speech-to-text
-//                        (503 "key not set" when SARVAM_API_KEY is missing)
+//                        (503 "key not set" when SARVAM_API_KEY is missing).
+//                        Optional X-Sarvam-Mode header (verbatim|codemix|transcribe)
+//                        overrides SARVAM_MODE for that clip: the accuracy bench
+//                        sends "verbatim"; the exam sends none.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -16,6 +19,7 @@ const SARVAM_API_KEY = (process.env.SARVAM_API_KEY || "").trim();
 const SARVAM_MODEL = process.env.SARVAM_MODEL || "saaras:v4";
 // verbatim: word for word, no normalisation; right for an exam script.
 const SARVAM_MODE = process.env.SARVAM_MODE || "verbatim";
+const SARVAM_MODES = new Set(["verbatim", "codemix", "transcribe"]);
 const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // one hold is a few hundred KB; this is generous
 const MIN_AUDIO_BYTES = 1000; // smaller than any real clip: a click, not speech
@@ -96,7 +100,9 @@ async function handleStt(req, res) {
   const form = new FormData();
   form.append("file", new Blob([audio], { type }), `clip.${audioExtension(type)}`);
   form.append("model", SARVAM_MODEL);
-  form.append("mode", SARVAM_MODE);
+  const asked = String(req.headers["x-sarvam-mode"] || "");
+  const mode = SARVAM_MODES.has(asked) ? asked : SARVAM_MODE;
+  form.append("mode", mode);
   form.append("language_code", "hi-IN");
   // Key-term biasing is a saaras:v4 feature; other models reject the field.
   const keyterms = SARVAM_MODEL === "saaras:v4" ? parseKeyterms(req.headers["x-keyterms"]) : null;
@@ -111,7 +117,7 @@ async function handleStt(req, res) {
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return sendJson(res, 502, { error: "sarvam error", status: r.status, detail: data });
-    return sendJson(res, 200, { transcript: data.transcript ?? "", language_code: data.language_code ?? null });
+    return sendJson(res, 200, { transcript: data.transcript ?? "", language_code: data.language_code ?? null, model: SARVAM_MODEL, mode });
   } catch (e) {
     return sendJson(res, 502, { error: "sarvam unreachable", detail: String(e?.message || e) });
   }
@@ -167,7 +173,7 @@ async function route(req, res) {
     return sendText(res, 400, "Bad request");
   }
   if (pathname === "/api/health") return sendJson(res, 200, { ok: true });
-  if (pathname === "/api/config") return sendJson(res, 200, { sarvam: Boolean(SARVAM_API_KEY) });
+  if (pathname === "/api/config") return sendJson(res, 200, { sarvam: Boolean(SARVAM_API_KEY), model: SARVAM_MODEL });
   if (pathname === "/api/stt") {
     if (req.method !== "POST") return sendJson(res, 405, { error: "POST only" });
     return handleStt(req, res);
