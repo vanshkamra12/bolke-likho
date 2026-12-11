@@ -26,7 +26,14 @@ No clip returned an engine error. Chrome on-device and Chrome default mode gave 
 ## Method
 
 - **Same audio for every engine.** Each sentence was recorded once and saved on the bench. Every engine then received exactly that saved clip: Chrome by replaying it into a fresh recogniser, Sarvam as the same audio file. Nobody spoke a sentence twice for different engines.
-- **Sarvam settings.** Sarvam ran as `saaras:v4` in `verbatim` mode, through the app's own `/api/stt` route on a local server. The bench rejects any reply that does not report that model and mode. "Key terms on" is a separate run of the same clips with the bench's key-term list sent as a hint. The CSV does not record which terms were in that list.
+- **Sarvam settings.** Sarvam ran as `saaras:v4` in `verbatim` mode, through the app's own `/api/stt` route on a local server. The bench rejects any reply that does not report that model and mode. "Key terms on" is a separate run of the same clips with the bench's key-term list sent as a hint. The CSV does not record the list, but we sent the bench's default key terms unchanged:
+  - chlorophyll=क्लोरोफिल
+  - GDP=जीडीपी
+  - photosynthesis=फोटोसिंथेसिस
+
+  Two of these words are in the test sentences:
+  - "chlorophyll" (क्लोरोफिल) is in test sentence 3. Sarvam wrote it correctly for both speakers with key terms off as well as on.
+  - "GDP" (जीडीपी) is in test sentence 17. With key terms off, Sarvam wrote "जी डी पी" for both speakers, and each counts as one word error. With key terms on, it wrote "जीडीपी". These 2 words are part of the 7-word gap between the two Sarvam rows (20 vs 13 word errors).
 - **Normalisation rules were fixed before any results.** They are in the CSV header and on the bench page, and they were committed on branch `bench-sarvam` (`5c110be`, 11 Dec 13:38 IST) before this run (22:28 IST). The rules are:
   - digits equal Hindi number words (100 = सौ, 1947 = उन्नीस सौ सैंतालीस);
   - nukta variants are equal (ज़ = ज);
