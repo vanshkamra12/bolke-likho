@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "vite build",
     "start": "node server/server.mjs",
+    "bench": "node --env-file=.env server/server.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "python3 e2e/test_flow.py"

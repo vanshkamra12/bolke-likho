@@ -1,11 +1,53 @@
-// Accuracy bench (?bench): record each sentence once, then replay every clip
-// through Chrome on-device and Chrome online separately and score them. Numbers
-// come only from the clips recorded here, on this laptop.
+// Accuracy bench (?bench): record each sentence once, then send every saved clip
+// through each engine separately and score it: Chrome on-device, Chrome's default
+// mode, and (when the local server has a key) Sarvam saaras:v4 verbatim with key
+// terms off and on. Numbers come only from the clips recorded here.
 import { useEffect, useRef, useState } from "react";
 import { csvCell } from "../lib/csv";
 import { parseGlossary, parseQuestions } from "../lib/flags";
 import { Recorder, recogniseClip } from "../lib/speech";
+import { NORMALISATION_RULES, normalisedWords } from "../lib/normalise";
 import { charErrors, flagsCaught, pct, wordErrors } from "../lib/wer";
+
+type EngineId = "chrome-device" | "chrome-default" | "sarvam" | "sarvam-kt";
+const ENGINES: { id: EngineId; label: string }[] = [
+  { id: "chrome-device", label: "Chrome on-device (processLocally)" },
+  { id: "chrome-default", label: "Chrome default mode (cloud not confirmed)" },
+  { id: "sarvam", label: "Sarvam saaras:v4 verbatim, key terms off" },
+  { id: "sarvam-kt", label: "Sarvam saaras:v4 verbatim, key terms on" },
+];
+const label = (id: EngineId) => ENGINES.find((e) => e.id === id)!.label;
+const CHROME_NOTE =
+  "Chrome default mode does not say whether it used Google's servers or the on-device model; once the on-device Hindi pack is installed it may use the pack, so this row cannot be called a cloud result.";
+
+/** Is Sarvam usable here? Only through the local server with a key (never on Vercel). */
+async function sarvamStatus(): Promise<{ ok: boolean; why: string }> {
+  try {
+    const r = await fetch("/api/config");
+    if (!r.ok) return { ok: false, why: "no local server" };
+    const c = await r.json();
+    if (!c.sarvam) return { ok: false, why: "no SARVAM_API_KEY on the server" };
+    if (c.model !== "saaras:v4") return { ok: false, why: `the server's model is ${String(c.model)}, not saaras:v4` };
+    return { ok: true, why: "" };
+  } catch {
+    return { ok: false, why: "no local server" };
+  }
+}
+
+/** One saved clip through the server's /api/stt, always in verbatim mode. */
+async function recogniseSarvam(blob: Blob, keyterms: string[] | null): Promise<{ text: string; error?: string; mode?: string }> {
+  try {
+    const headers: Record<string, string> = { "Content-Type": blob.type || "audio/webm", "X-Sarvam-Mode": "verbatim" };
+    if (keyterms?.length) headers["X-Keyterms"] = encodeURIComponent(JSON.stringify(keyterms.slice(0, 50)));
+    const r = await fetch("/api/stt", { method: "POST", headers, body: blob });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return { text: "", error: `${r.status} ${String(data.error ?? "")}`.trim() };
+    if (data.mode !== "verbatim" || data.model !== "saaras:v4") return { text: "", error: `server used ${data.model}/${data.mode}` };
+    return { text: String(data.transcript ?? "").trim(), mode: `${data.model} ${data.mode}` };
+  } catch {
+    return { text: "", error: "network" };
+  }
+}
 
 interface Clip {
   id: string; // speaker|sentence index
@@ -18,7 +60,7 @@ interface Clip {
 
 interface Row {
   clip: Clip;
-  engine: "Chrome on-device" | "Chrome online";
+  engine: EngineId;
   recognised: string;
   error?: string;
   n: number;
@@ -31,6 +73,11 @@ interface Row {
   caught: number;
   falseAlarms: number;
   seconds: number;
+  /** The normalised score (see NORMALISATION_RULES), next to the raw one above. */
+  normN: number;
+  normErrs: number;
+  normChars: number;
+  normCharErrs: number;
 }
 
 // A separate database: "New test" in the exam never deletes bench clips.
@@ -65,6 +112,7 @@ export default function Bench() {
   const [rows, setRows] = useState<Row[]>([]);
   const [status, setStatus] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [sarvam, setSarvam] = useState<{ ok: boolean; why: string } | null>(null);
   const rec = useRef<Recorder | null>(null);
   const since = useRef(0);
 
@@ -72,6 +120,7 @@ export default function Bench() {
   const reload = async () => setClips(((await store("readonly", (s) => s.getAll())) as Clip[]).sort((a, b) => a.id.localeCompare(b.id)));
   useEffect(() => {
     void reload();
+    void sarvamStatus().then(setSarvam);
   }, []);
 
   const toggleRecord = async (index: number) => {
@@ -108,23 +157,39 @@ export default function Bench() {
   const run = async () => {
     const questions = parseQuestions(paper);
     const glossary = parseGlossary(terms);
+    const keyterms = glossary.flatMap((g) => [g.english, g.hindi]).filter(Boolean);
+    // Clear the last run's result first: the Sarvam check below takes a moment.
+    setRows([]);
+    setStatus("Starting…");
+    const sv = await sarvamStatus();
+    setSarvam(sv);
+    const engines = ENGINES.filter((e) => sv.ok || !e.id.startsWith("sarvam")).map((e) => e.id);
     const out: Row[] = [];
     setRows([]);
     let k = 0;
     for (const clip of clips) {
-      for (const engine of ["Chrome on-device", "Chrome online"] as const) {
-        setStatus(`Running ${++k} of ${clips.length * 2}: ${clip.speaker}, sentence ${clip.index + 1}, ${engine}…`);
+      for (const engine of engines) {
+        setStatus(`Running ${++k} of ${clips.length * engines.length}: ${clip.speaker}, sentence ${clip.index + 1}, ${label(engine)}…`);
         const t0 = performance.now();
-        const heard = await recogniseClip(clip.blob, engine === "Chrome on-device");
+        // Every engine gets exactly the same saved clip.
+        const heard = engine.startsWith("chrome")
+          ? await recogniseClip(clip.blob, engine === "chrome-device")
+          : await recogniseSarvam(clip.blob, engine === "sarvam-kt" ? keyterms : null);
         const seconds = (performance.now() - t0) / 1000;
         const w = wordErrors(clip.reference, heard.text);
         const c = charErrors(clip.reference, heard.text);
+        const nw = wordErrors(clip.reference, heard.text, normalisedWords);
+        const nc = charErrors(clip.reference, heard.text, normalisedWords);
         const f = flagsCaught(clip.reference, heard.text, questions, glossary);
         out.push({
           clip,
           engine,
           recognised: heard.text,
           error: heard.text ? undefined : heard.error,
+          normN: nw.n,
+          normErrs: nw.sub + nw.del + nw.ins,
+          normChars: nc.n,
+          normCharErrs: nc.errors,
           n: w.n,
           sub: w.sub,
           del: w.del,
@@ -139,7 +204,9 @@ export default function Bench() {
         setRows([...out]);
       }
     }
-    setStatus(`Done: ${clips.length} clips, ${new Set(clips.map((c) => c.speaker)).size} speakers.`);
+    setStatus(
+      `Done: ${clips.length} clips, ${new Set(clips.map((c) => c.speaker)).size} speakers.` + (sv.ok ? "" : ` Sarvam not available (${sv.why}); Chrome only.`),
+    );
   };
 
   const totals = (engine: Row["engine"]) => {
@@ -149,7 +216,9 @@ export default function Bench() {
       clips: r.length,
       unavailable: r.filter((x) => x.error === "unavailable").length,
       wer: pct(sum((x) => x.sub + x.del + x.ins), sum((x) => x.n)),
+      werNorm: pct(sum((x) => x.normErrs), sum((x) => x.normN)),
       cer: pct(sum((x) => x.charErrs), sum((x) => x.chars)),
+      cerNorm: pct(sum((x) => x.normCharErrs), sum((x) => x.normChars)),
       caught: `${sum((x) => x.caught)} of ${sum((x) => x.wrong)}`,
       falseAlarms: sum((x) => x.falseAlarms),
     };
@@ -165,12 +234,15 @@ export default function Bench() {
       q(`# clips: ${clips.length}, speakers: ${speakers.length} (${speakers.join("; ")})`),
       q(`# browser: ${navigator.userAgent}`),
       q("# Measured only on the clips above. Error rates over reference words/characters; flagged = asked about by the doubtful-word check."),
-      "speaker,sentence,engine,reference,recognised,error,ref_words,sub,del,ins,wer,ref_chars,char_errors,cer,wrong_words,flagged_wrong,flagged_correct,seconds",
+      q(`# Normalised score (shown next to the raw score, never instead of it): ${NORMALISATION_RULES.join("; ")}.`),
+      q(`# ${CHROME_NOTE}`),
+      q(`# Sarvam: ${sarvam?.ok ? "saaras:v4 verbatim through the local server; key terms off and on are separate rows" : `not available (${sarvam?.why ?? "not checked"})`}`),
+      "speaker,sentence,engine,reference,recognised,error,ref_words,sub,del,ins,wer,ref_chars,char_errors,cer,wrong_words,flagged_wrong,flagged_correct,seconds,ref_words_norm,word_errors_norm,wer_norm,ref_chars_norm,char_errors_norm,cer_norm",
       ...rows.map((r) =>
         [
           q(r.clip.speaker),
           r.clip.index + 1,
-          q(r.engine),
+          q(label(r.engine)),
           q(r.clip.reference),
           q(r.recognised),
           q(r.error ?? ""),
@@ -186,6 +258,12 @@ export default function Bench() {
           r.caught,
           r.falseAlarms,
           r.seconds.toFixed(1),
+          r.normN,
+          r.normErrs,
+          r.normN ? (r.normErrs / r.normN).toFixed(4) : "",
+          r.normChars,
+          r.normCharErrs,
+          r.normChars ? (r.normCharErrs / r.normChars).toFixed(4) : "",
         ].join(","),
       ),
     ];
@@ -201,9 +279,27 @@ export default function Bench() {
     <main className="bench">
       <h1>Accuracy bench</h1>
       <p className="hint">
-        Record each sentence once, then run: every clip is replayed into Chrome on-device and Chrome online separately. The numbers come only
-        from the clips recorded here, on this laptop. Clips are kept in this browser only (not in the exam&apos;s storage).
+        Record each sentence once, then run: every saved clip goes through each engine separately (Chrome on-device, Chrome default mode, and
+        Sarvam saaras:v4 verbatim with key terms off and on). The numbers come only from the clips recorded here, on this laptop. Clips are
+        kept in this browser only (not in the exam&apos;s storage).
       </p>
+      <p className="bench-sarvam" role="status">
+        {sarvam === null
+          ? "Checking Sarvam…"
+          : sarvam.ok
+            ? "Sarvam available: saaras:v4 verbatim through the local server."
+            : `Sarvam not available (${sarvam.why}). The bench still runs Chrome.`}
+      </p>
+      <details className="bench-rules" open>
+        <summary>Normalised score: fixed rules (shown next to the raw score, never instead of it)</summary>
+        <ul>
+          {NORMALISATION_RULES.map((r) => (
+            <li key={r} lang="hi">
+              {r}
+            </li>
+          ))}
+        </ul>
+      </details>
 
       <section className="card">
         <label>
@@ -273,23 +369,27 @@ export default function Bench() {
                   <th>Engine</th>
                   <th>Clips</th>
                   <th>Word error rate</th>
+                  <th>WER normalised</th>
                   <th>Character error rate</th>
+                  <th>CER normalised</th>
                   <th>Wrong words the check asks about</th>
                   <th>Correct words asked about</th>
                 </tr>
               </thead>
               <tbody>
-                {(["Chrome on-device", "Chrome online"] as const).map((e) => {
+                {ENGINES.filter((e) => rows.some((r) => r.engine === e.id)).map(({ id: e, label: name }) => {
                   const t = totals(e);
                   return (
                     <tr key={e} data-engine={e}>
-                      <td>{e}</td>
+                      <td>{name}</td>
                       <td>
                         {t.clips}
                         {t.unavailable ? ` (${t.unavailable} not available)` : ""}
                       </td>
                       <td className="wer">{t.wer}</td>
+                      <td className="wer-norm">{t.werNorm}</td>
                       <td className="cer">{t.cer}</td>
+                      <td className="cer-norm">{t.cerNorm}</td>
                       <td className="caught">{t.caught}</td>
                       <td>{t.falseAlarms}</td>
                     </tr>
@@ -297,6 +397,7 @@ export default function Bench() {
                 })}
               </tbody>
             </table>
+            <p className="hint bench-chrome-note">{CHROME_NOTE}</p>
             <table className="bench-rows">
               <thead>
                 <tr>
@@ -304,7 +405,9 @@ export default function Bench() {
                   <th>Engine</th>
                   <th>Recognised</th>
                   <th>WER</th>
+                  <th>WER norm.</th>
                   <th>CER</th>
+                  <th>CER norm.</th>
                 </tr>
               </thead>
               <tbody>
@@ -313,10 +416,12 @@ export default function Bench() {
                     <td>
                       {r.clip.speaker} · {r.clip.index + 1}
                     </td>
-                    <td>{r.engine}</td>
+                    <td>{label(r.engine)}</td>
                     <td lang="hi">{r.recognised || <span className="hint">no text ({r.error ?? "nothing heard"})</span>}</td>
                     <td>{pct(r.sub + r.del + r.ins, r.n)}</td>
+                    <td>{pct(r.normErrs, r.normN)}</td>
                     <td>{pct(r.charErrs, r.chars)}</td>
+                    <td>{pct(r.normCharErrs, r.normChars)}</td>
                   </tr>
                 ))}
               </tbody>

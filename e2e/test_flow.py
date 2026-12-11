@@ -159,7 +159,7 @@ def check_server():
     status, _, _, body = get("/api/health")
     check("GET /api/health", status == 200 and json.loads(body) == {"ok": True}, body)
     status, _, _, body = get("/api/config")
-    check("GET /api/config reports no Sarvam key", status == 200 and json.loads(body) == {"sarvam": False}, body)
+    check("GET /api/config reports no Sarvam key", status == 200 and json.loads(body).get("sarvam") is False, body)
     status, _, _, body = get("/api/stt", "POST")
     check("POST /api/stt without a key -> 503 key not set", status == 503 and b"key not set" in body, status)
     check("GET /api/stt -> 405", get("/api/stt")[0] == 405)
@@ -1139,8 +1139,11 @@ def main():
         page.evaluate("window.__queue = ['पौधे भोजन बनाते हैं', 'पौधे भजन बनाते हैं', 'यह 1875 में हुआ', 'यह 1857 में हुआ']")
         page.click("button:has-text('Run')")
         page.wait_for_selector("text=Done: 2 clips, 1 speakers", timeout=30000)
-        dev = page.inner_text("tr[data-engine='Chrome on-device']")
-        onl = page.inner_text("tr[data-engine='Chrome online']")
+        check("bench without a key: 'Sarvam not available', Chrome still runs",
+              "Sarvam not available" in page.inner_text(".bench-sarvam") and page.locator("tr[data-engine^='sarvam']").count() == 0,
+              page.inner_text(".bench-sarvam"))
+        dev = page.inner_text("tr[data-engine='chrome-device']")
+        onl = page.inner_text("tr[data-engine='chrome-default']")
         check("bench: on-device WER 1 of 8 words, its wrong year asked about", "12.5%" in dev and "1 of 1" in dev, dev)
         check("bench: online WER 1 of 8 words, 'भजन' not asked about", "12.5%" in onl and "0 of 1" in onl, onl)
         with page.expect_download() as dl:
@@ -1148,6 +1151,52 @@ def main():
         csv = open(dl.value.path(), encoding="utf-8-sig").read()
         check("bench CSV: clips and speakers in the header, one row per clip and engine",
               "# clips: 2, speakers: 1 (टेस्ट वक्ता)" in csv and csv.count("\n\"टेस्ट वक्ता\",") == 4, csv[:400])
+        check("bench CSV: normalisation rules, the Chrome note and Sarvam status in the header",
+              "digits equal Hindi number words" in csv and "long and short vowels are not normalised" in csv
+              and "cannot be called a cloud result" in csv and "# Sarvam: not available" in csv and ",wer_norm," in csv, csv[:900])
+        check("bench page: Chrome default row labelled honestly, with the note under the table",
+              "Chrome default mode (cloud not confirmed)" in onl and "cannot be called a cloud result" in page.inner_text(".bench-chrome-note"))
+
+        # Sarvam, with the server's answers faked in the browser (no real request, no credits):
+        # checks verbatim mode, key terms only on the "on" row, and the same saved clips.
+        stt_calls = []
+        replies = ["पौधे भोजन बनाते हैं।", "पौधे भोजन बनाते हैं", "यह अठारह सौ सत्तावन में हुआ", "यह 1857 में हुआ"]
+
+        def fake_config(route):
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"sarvam": True, "model": "saaras:v4"}))
+
+        def fake_stt(route):
+            h = route.request.headers
+            stt_calls.append({"kt": h.get("x-keyterms"), "mode": h.get("x-sarvam-mode"), "body": route.request.post_data_buffer or b""})
+            body = {"transcript": replies[len(stt_calls) - 1], "model": "saaras:v4", "mode": h.get("x-sarvam-mode")}
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(body, ensure_ascii=False))
+
+        page.route("**/api/config", fake_config)
+        page.route("**/api/stt", fake_stt)
+        page.evaluate("window.__queue = ['पौधे भोजन बनाते हैं', 'पौधे भजन बनाते हैं', 'यह 1875 में हुआ', 'यह 1857 में हुआ']")
+        page.click("button:has-text('Run')")
+        check("bench: Run clears the last result at once", "Done:" not in page.inner_text(".bench-status"), page.inner_text(".bench-status"))
+        page.wait_for_selector("text=Done: 2 clips, 1 speakers", timeout=60000)
+        sv = page.inner_text("tr[data-engine='sarvam']")
+        svk = page.inner_text("tr[data-engine='sarvam-kt']")
+        check("bench Sarvam (key terms off): raw 3 of 8 words, normalised 0 ('अठारह सौ सत्तावन' = 1857)",
+              "37.5%" in sv and "0.0%" in sv and "key terms off" in sv, sv)
+        check("bench Sarvam (key terms on): its own row", "key terms on" in svk and svk.count("0.0%") >= 2, svk)
+        modes = [c["mode"] for c in stt_calls]
+        kts = [c["kt"] is not None for c in stt_calls]
+        check("bench Sarvam: 4 requests, all verbatim, key terms only on the 'on' row",
+              modes == ["verbatim"] * 4 and kts == [False, True, False, True]
+              and "क्लोरोफिल" in __import__("urllib.parse").parse.unquote(stt_calls[1]["kt"] or ""), [modes, kts])
+        check("bench Sarvam: both rows got exactly the same saved clip",
+              len(stt_calls) == 4 and stt_calls[0]["body"] == stt_calls[1]["body"] and stt_calls[2]["body"] == stt_calls[3]["body"]
+              and len(stt_calls[0]["body"]) > 1000, [len(c["body"]) for c in stt_calls])
+        with page.expect_download() as dl:
+            page.click("text=Export CSV")
+        csv = open(dl.value.path(), encoding="utf-8-sig").read()
+        check("bench CSV with Sarvam: 8 rows, Sarvam labelled",
+              csv.count("\n\"टेस्ट वक्ता\",") == 8 and "Sarvam saaras:v4 verbatim, key terms on" in csv and "# Sarvam: saaras:v4 verbatim" in csv)
+        page.unroute("**/api/config")
+        page.unroute("**/api/stt")
         page.click("text=Delete all clips")
         page.click("text=Yes, delete all clips")
         page.wait_for_selector("text=0 clips from 0 speakers")
