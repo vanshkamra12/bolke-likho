@@ -100,6 +100,16 @@ export function findFlags(words: string[], questions: Question[], glossary: Glos
   return flags;
 }
 
+/** The paper as Setup's text box shows it: "1. question" per line (parseQuestions reads it back). */
+export function questionsToPaper(questions: { n: number; text: string }[]): string {
+  return questions.map((q) => `${q.n}. ${q.text}`).join("\n");
+}
+
+/** Key terms as Setup's text box shows them: "english=हिंदी" per line. */
+export function glossaryToText(terms: GlossaryTerm[]): string {
+  return terms.map((t) => `${t.english}=${t.hindi}`).join("\n");
+}
+
 /** Parse "chlorophyll=क्लोरोफिल" lines from the setup screen. */
 export function parseGlossary(text: string): GlossaryTerm[] {
   return text

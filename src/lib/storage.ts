@@ -3,6 +3,9 @@
 import type { ExamState } from "../types";
 
 const STATE_KEY = "bolke-likho:state:v1";
+/** How this exam's result left the app ("New test" warns if it never did). Kept apart from the
+ * exam state, so the state, and with it the result code, does not change when it is downloaded. */
+const EXPORTED_KEY = "bolke-likho:exported:v1";
 const DB_NAME = "bolke-likho";
 const STORE = "audio";
 
@@ -51,10 +54,36 @@ export function parseSavedState(raw: string | null): ExamState | null {
   return { ...v, announced: Array.isArray(v.announced) ? v.announced : [] } as ExamState;
 }
 
+export type ExportKind = "file" | "print";
+const examId = (s: ExamState) => `${s.startedAt ?? ""}-${s.submittedAt ?? ""}`;
+
+/** Remember that this exam's result was downloaded ("file") or sent to print / Save as PDF ("print"). */
+export function markExported(state: ExamState, how: ExportKind) {
+  try {
+    const before = exportedAs(state);
+    // A downloaded file is the stronger proof: printing afterwards does not replace it.
+    if (before === "file") return;
+    localStorage.setItem(EXPORTED_KEY, JSON.stringify({ id: examId(state), how }));
+  } catch {
+    /* storage blocked: "New test" will warn, which is the safe side */
+  }
+}
+
+/** How this exam's result was saved, or null if it never was. */
+export function exportedAs(state: ExamState): ExportKind | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(EXPORTED_KEY) ?? "null");
+    return v?.id === examId(state) && (v.how === "file" || v.how === "print") ? v.how : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Clears the saved exam at once; the promise settles once its audio is gone too. */
 export function clearState(): Promise<unknown> {
   try {
     localStorage.removeItem(STATE_KEY);
+    localStorage.removeItem(EXPORTED_KEY);
   } catch {
     /* storage blocked: there is nothing saved to clear */
   }

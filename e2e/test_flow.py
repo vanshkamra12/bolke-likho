@@ -776,18 +776,29 @@ def main():
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
 
-        # "New test" deletes the script and its audio, so it must ask first.
-        page.click("text=New test")
-        check("New test asks before deleting", page.is_visible("text=Delete this answer script"))
+        # "New test" deletes the script and its audio, so it must ask first. The result was
+        # downloaded above, so it is the simple confirm.
+        page.click("button:text-is('New test')")
+        check("downloaded -> New test asks a simple confirm",
+              page.is_visible("text=Delete this answer script") and page.locator("text=hasn't been downloaded").count() == 0
+              and page.locator("button:has-text('Download, then start new test')").count() == 0)
         page.click("text=Cancel")
-        check("Cancel keeps the script", page.is_visible(".paper") and page.is_visible("text=New test"))
-        page.click("text=New test")
+        check("Cancel keeps the script, focus back on New test",
+              page.is_visible(".paper") and page.evaluate("document.activeElement.textContent") == "New test")
+        page.click("button:text-is('New test')")
         page.click("text=Yes, delete")
         page.wait_for_selector("text=Start exam")
         check("Yes, delete returns to Setup with nothing saved",
               page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None)
         check("Setup: voice mode kept after 'New test'", page.evaluate("localStorage.getItem('bolke-likho:voiceMode:v1')") == "self"
               and page.is_checked("input[value=self]"))
+        check("Setup after a test: same paper, key terms and time limit",
+              page.inner_text(".count") == "3 questions found" and "1. प्रकाश संश्लेषण क्या है?" in page.input_value("#paper")
+              and "chlorophyll=क्लोरोफिल" in page.input_value("#glossary") and page.input_value("input[type=number]") == "10",
+              [page.input_value("#paper"), page.input_value("#glossary")])
+        check("Setup after a test: name and roll number empty, focus on Student name",
+              page.get_by_label("Student name").input_value() == "" and page.get_by_label("Roll number").input_value() == ""
+              and page.evaluate("document.activeElement === document.querySelector('.grid input')"))
 
         # A damaged save opens Setup instead of a white screen.
         for bad in ['{"status":"running"}', "{not json", '{"status":"running","config":{},"segments":5}']:
@@ -1114,6 +1125,38 @@ def main():
               and "Chrome speech service confirmed" in log
               and "First words recognised after reconnecting" in log
               and "written later from its audio (बाद में लिखा गया)" in log, log[-1200:])
+
+        print("New test before the result was saved")
+        page.click("button:text-is('New test')")
+        dlg = page.locator("[role=alertdialog]")
+        check("not downloaded -> the warning and three options",
+              dlg.inner_text().startswith("This answer script hasn't been downloaded yet. It will be deleted from this laptop.")
+              and [b.strip() for b in dlg.locator("button").all_inner_texts()] == ["Download, then start new test", "Delete without saving", "Cancel"],
+              dlg.inner_text())
+        check("not downloaded: focus moves into the dialog, which is named by its message",
+              page.evaluate("document.activeElement.textContent") == "Download, then start new test"
+              and page.evaluate("document.getElementById(document.querySelector('[role=alertdialog]').getAttribute('aria-labelledby')).textContent.startsWith('This answer script')"))
+        page.keyboard.press("Escape")
+        check("Esc = Cancel: dialog closed, script kept, focus back on New test",
+              dlg.count() == 0 and page.is_visible(".paper") and page.evaluate("document.activeElement.textContent") == "New test")
+        page.click("button:text-is('New test')")
+        page.click("[role=alertdialog] >> text=Cancel")
+        check("Cancel: focus back on New test", dlg.count() == 0 and page.evaluate("document.activeElement.textContent") == "New test")
+        page.click("button:text-is('New test')")
+        with page.expect_download() as dl:
+            page.click("text=Download, then start new test")
+        npath = os.path.join(ART, "result-before-new-test.html")
+        dl.value.save_as(npath)
+        nhtml = open(npath, encoding="utf-8").read()
+        page.wait_for_selector("text=Start exam")
+        check("Download, then start new test: the result file has her answer",
+              dl.value.suggested_filename.endswith(".html") and "वापस आने के बाद नया वाक्य" in nhtml and 'id="result-code">' in nhtml,
+              dl.value.suggested_filename)
+        check("…then Setup, with the paper kept and the exam deleted",
+              page.inner_text(".count") == "3 questions found" and "1. प्रकाश संश्लेषण क्या है?" in page.input_value("#paper")
+              and page.get_by_label("Student name").input_value() == ""
+              and page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None, page.input_value("#paper"))
+
         print("A second tab on the same address")
         page.goto(BASE + "/?reset")
         page.wait_for_selector("text=Start exam")
@@ -1201,6 +1244,13 @@ def main():
               page.evaluate("document.querySelectorAll('img').length") == 0 and "<img src=x onerror=alert(1)>" in page.inner_text(".exam-app"))
         page.click("text=Open answer script")
         page.wait_for_selector("text=Answer script")
+        # Save as PDF / Print counts as saved (the print dialog itself is not opened here).
+        page.evaluate("window.print = () => {}")
+        page.click("text=Save as PDF / Print")
+        page.click("button:text-is('New test')")
+        check("printed / saved as PDF -> New test asks the simple confirm",
+              page.is_visible("text=Delete this answer script") and page.locator("text=hasn't been downloaded").count() == 0)
+        page.click("text=Cancel")
         with page.expect_download() as dl:
             page.click("text=Download result")
         xpath = os.path.join(ART, "result-hostile.html")

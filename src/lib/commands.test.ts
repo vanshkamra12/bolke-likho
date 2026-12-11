@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bareLineNumber, COMMAND_GROUPS, COMMANDS, commandPhrases, HELP_TEXT, looksLikeCommand, matchCommand, onlyYesNo, parseReplace, yesNo } from "./commands";
-import { findFlags, nearGlossary, parseGlossary, parseQuestions } from "./flags";
+import { findFlags, glossaryToText, nearGlossary, parseGlossary, parseQuestions, questionsToPaper } from "./flags";
 import { applySpokenPunctuation, digitsToHindiWords, extractNumber, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 
 describe("command matching", () => {
@@ -399,3 +399,21 @@ describe("X को Y से बदलो", () => {
   });
 });
 
+
+describe("Setup refilled after a test", () => {
+  it("the paper reads back as the same questions", () => {
+    for (const paper of [
+      "1. प्रकाश संश्लेषण क्या है?\n2. 1857 के विद्रोह के दो कारण लिखिए।\n3. GDP से आप क्या समझते हैं?",
+      "प्रश्न संख्या 1: पहला सवाल। प्रश्न संख्या 2: दूसरा सवाल।",
+      "1. 2 + 2 कितना होता है?\n2. प्रश्न 1 का उत्तर दोबारा लिखिए।\n3) 1947 में क्या हुआ?",
+    ]) {
+      const qs = parseQuestions(paper);
+      expect(parseQuestions(questionsToPaper(qs))).toEqual(qs);
+    }
+  });
+
+  it("the key terms read back as the same terms", () => {
+    const terms = parseGlossary("GDP=जीडीपी\nphotosynthesis=फोटोसिंथेसिस; chlorophyll = क्लोरोफिल");
+    expect(parseGlossary(glossaryToText(terms))).toEqual(terms);
+  });
+});

@@ -1,7 +1,7 @@
 // Teacher's setup screen (sighted teacher, English UI).
 import { useEffect, useRef, useState } from "react";
 import type { EngineKind, ExamConfig, VoiceMode } from "../types";
-import { parseGlossary, parseQuestions } from "../lib/flags";
+import { glossaryToText, parseGlossary, parseQuestions, questionsToPaper } from "../lib/flags";
 import { COMMAND_GROUPS, commandPhrases } from "../lib/commands";
 import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
@@ -42,16 +42,28 @@ interface Checks {
   sarvamKey: boolean;
 }
 
-/** tab: "blocked" if BolKe Likho is open in another tab; "checking" for a moment on opening. Start waits for "ok". */
-export default function Setup({ onStart, tab = "ok" }: { onStart: (c: ExamConfig, baseline?: number) => void; tab?: TabStatus }) {
-  const [studentName, setStudentName] = useState("सीमा");
-  const [rollNo, setRollNo] = useState("10-07");
-  const [testTitle, setTestTitle] = useState("Class 10 practice test (demo)");
-  const [minutes, setMinutes] = useState("10"); // a string, so the field can be cleared while typing
-  const [paper, setPaper] = useState(DEMO_PAPER);
-  const [glossary, setGlossary] = useState(DEMO_GLOSSARY);
-  const [engine, setEngine] = useState<EngineKind>("webspeech");
-  const [voiceMode, setVoiceModeState] = useState<VoiceMode>(savedVoiceMode);
+interface Props {
+  onStart: (c: ExamConfig, baseline?: number) => void;
+  /** "blocked" if BolKe Likho is open in another tab; "checking" for a moment on opening. Start waits for "ok". */
+  tab?: TabStatus;
+  /** The test just finished: the next student gets the same paper and settings, with name and roll number empty. */
+  previous?: ExamConfig;
+}
+
+export default function Setup({ onStart, tab = "ok", previous }: Props) {
+  const [studentName, setStudentName] = useState(previous ? "" : "सीमा");
+  const [rollNo, setRollNo] = useState(previous ? "" : "10-07");
+  const [testTitle, setTestTitle] = useState(previous?.testTitle ?? "Class 10 practice test (demo)");
+  const [minutes, setMinutes] = useState(previous ? String(previous.minutes) : "10"); // a string, so the field can be cleared while typing
+  const [paper, setPaper] = useState(previous ? questionsToPaper(previous.questions) : DEMO_PAPER);
+  const [glossary, setGlossary] = useState(previous ? glossaryToText(previous.glossary) : DEMO_GLOSSARY);
+  const [engine, setEngine] = useState<EngineKind>(previous?.engine ?? "webspeech");
+  const [voiceMode, setVoiceModeState] = useState<VoiceMode>(() => previous?.voiceMode ?? savedVoiceMode());
+  // After a test, the teacher's next step is the next student's name.
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (previous) nameRef.current?.focus();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setVoiceMode = (m: VoiceMode) => {
     setVoiceModeState(m);
     rememberVoiceMode(m);
@@ -206,7 +218,7 @@ export default function Setup({ onStart, tab = "ok" }: { onStart: (c: ExamConfig
             <div className="grid">
               <label>
                 Student name
-                <input value={studentName} onChange={(e) => setStudentName(e.target.value)} />
+                <input ref={nameRef} value={studentName} onChange={(e) => setStudentName(e.target.value)} />
               </label>
               <label>
                 Roll number

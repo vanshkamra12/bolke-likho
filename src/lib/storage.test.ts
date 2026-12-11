@@ -48,3 +48,29 @@ describe("saved state", () => {
     for (const raw of bad) expect(parseSavedState(raw), String(raw)).toBe(null);
   });
 });
+
+describe("whether the result left the app", () => {
+  const mem = new Map<string, string>();
+  const g = globalThis as any;
+  const stub = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => void mem.set(k, v),
+    removeItem: (k: string) => void mem.delete(k),
+  };
+  const exam = (startedAt: number) => ({ ...good, status: "submitted", startedAt, submittedAt: startedAt + 5 }) as any;
+
+  it("is null until downloaded or printed, and belongs to one exam only", async () => {
+    g.localStorage = stub;
+    const { exportedAs, markExported } = await import("./storage");
+    const a = exam(100);
+    expect(exportedAs(a)).toBeNull();
+    markExported(a, "print");
+    expect(exportedAs(a)).toBe("print");
+    markExported(a, "file");
+    expect(exportedAs(a)).toBe("file");
+    markExported(a, "print"); // printing after a download keeps "file"
+    expect(exportedAs(a)).toBe("file");
+    expect(exportedAs(exam(200))).toBeNull(); // the next student's exam starts unsaved
+    delete g.localStorage;
+  });
+});

@@ -1,9 +1,9 @@
 // Teacher's answer script: print-ready (Save as PDF), plus each segment's audio
 // and a timestamped log so any doubtful line can be checked against her voice.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ExamState } from "../types";
 import { audioList, buildResult, editNote, scriptText } from "../lib/result";
-import { loadAudio } from "../lib/storage";
+import { exportedAs, loadAudio, markExported, type ExportKind } from "../lib/storage";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
 /** Minutes taken, with "under 1 min" rather than "0 min" for a very short test. */
@@ -11,18 +11,66 @@ const fmtTaken = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms
 
 export default function Script({ state, onNewTest }: { state: ExamState; onNewTest: () => void }) {
   const { config } = state;
-  // "New test" deletes the script and every clip, so it asks first.
+  // "New test" deletes the script and every clip, so it asks first, and warns if the
+  // result never left the app (no download, no print / Save as PDF).
   const [confirmNew, setConfirmNew] = useState(false);
+  const [exported, setExported] = useState<ExportKind | null>(() => exportedAs(state));
+  const [busy, setBusy] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
+  const newTestRef = useRef<HTMLButtonElement>(null);
+  const firstChoiceRef = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    // Focus moves into the dialog (to its safest choice), and back to "New test" on Cancel.
+    if (confirmNew) firstChoiceRef.current?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      newTestRef.current?.focus();
+    }
+  }, [confirmNew]);
+  const cancelNew = () => {
+    returnFocus.current = true;
+    setConfirmNew(false);
+  };
+  const onDialogKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cancelNew();
+    }
+  };
   const code = useResultCode(state);
-  const download = async () => {
-    const r = await buildResult(state, loadAudio);
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
-    a.download = r.filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  const noteExported = (how: ExportKind) => {
+    markExported(state, how);
+    setExported(exportedAs(state));
+  };
+  /** Builds the result file and starts its download. False if it could not be built. */
+  const download = async (): Promise<boolean> => {
+    setDownloadError("");
+    try {
+      const r = await buildResult(state, loadAudio);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+      a.download = r.filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+      noteExported("file");
+      return true;
+    } catch {
+      setDownloadError("The result file could not be made. Nothing was deleted.");
+      return false;
+    }
+  };
+  const downloadThenNew = async () => {
+    setBusy(true);
+    const ok = await download();
+    setBusy(false);
+    if (ok) onNewTest();
+  };
+  const print = () => {
+    window.print(); // returns when the print dialog closes
+    noteExported("print");
   };
   const live = state.segments.filter((s) => !s.deleted);
   const taken = state.startedAt && state.submittedAt ? fmtTaken(state.submittedAt - state.startedAt) : null;
@@ -37,28 +85,52 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
             <span lang="hi">{config.studentName}</span> · {config.testTitle}
           </span>
         </div>
-        {confirmNew ? (
-          <div className="toolbar-actions toolbar-confirm" role="alertdialog" aria-label="Delete this answer script?">
-            <span>Delete this answer script and all its audio from this computer?</span>
+        {confirmNew && !exported ? (
+          <div
+            className="toolbar-actions toolbar-confirm"
+            role="alertdialog"
+            aria-labelledby="new-test-msg"
+            aria-describedby="new-test-err"
+            onKeyDown={onDialogKey}
+          >
+            <span id="new-test-msg">This answer script hasn&apos;t been downloaded yet. It will be deleted from this laptop.</span>
+            <button type="button" className="primary" ref={firstChoiceRef} disabled={busy} onClick={() => void downloadThenNew()}>
+              Download, then start new test
+            </button>
+            <button type="button" className="secondary danger" disabled={busy} onClick={onNewTest}>
+              Delete without saving
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={cancelNew}>
+              Cancel
+            </button>
+          </div>
+        ) : confirmNew ? (
+          <div className="toolbar-actions toolbar-confirm" role="alertdialog" aria-labelledby="new-test-msg" onKeyDown={onDialogKey}>
+            <span id="new-test-msg">Delete this answer script and all its audio from this computer?</span>
             <button type="button" className="secondary danger" onClick={onNewTest}>
               Yes, delete
             </button>
-            <button type="button" className="primary" autoFocus onClick={() => setConfirmNew(false)}>
+            <button type="button" className="primary" ref={firstChoiceRef} onClick={cancelNew}>
               Cancel
             </button>
           </div>
         ) : (
           <div className="toolbar-actions">
-            <button type="button" className="secondary" onClick={() => setConfirmNew(true)}>
+            <button type="button" className="secondary" ref={newTestRef} onClick={() => setConfirmNew(true)}>
               New test
             </button>
             <button type="button" className="secondary" onClick={() => void download()}>
               Download result
             </button>
-            <button type="button" className="primary" onClick={() => window.print()}>
+            <button type="button" className="primary" onClick={print}>
               Save as PDF / Print
             </button>
           </div>
+        )}
+        {downloadError && (
+          <p id="new-test-err" className="toolbar-error" role="alert">
+            {downloadError}
+          </p>
         )}
       </div>
 

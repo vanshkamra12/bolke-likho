@@ -19,6 +19,8 @@ const OTHER_TAB = "BolKe Likho is already open in another tab. Close one of them
 
 export default function App() {
   const [exam, setExam] = useState<ExamState | null>(() => loadState());
+  // The paper and settings of the test just ended, for the next student (not saved across reloads).
+  const [previous, setPrevious] = useState<ExamConfig | undefined>();
   const [view, setView] = useState<View>(() => savedView(loadState()));
 
   // Only one tab may run the exam (see lib/tabs). A waiting tab shows no exam; when
@@ -50,6 +52,7 @@ export default function App() {
 
   const reset = () => {
     if (tabRef.current !== "ok") return;
+    setPrevious(exam?.config);
     clearState();
     setExam(null);
     setView({ name: "setup" });
@@ -88,7 +91,7 @@ export default function App() {
     if (view.name === "script" && exam) {
       return <Script state={exam} onNewTest={reset} />;
     }
-    return <Setup onStart={start} tab={tab} />;
+    return <Setup onStart={start} tab={tab} previous={previous} />;
   }
 }
 
