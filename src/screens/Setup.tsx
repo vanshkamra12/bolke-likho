@@ -3,7 +3,18 @@ import { useEffect, useRef, useState } from "react";
 import type { EngineKind, ExamConfig, VoiceMode } from "../types";
 import { glossaryToText, parseGlossary, parseQuestions, questionsToPaper } from "../lib/flags";
 import { COMMAND_GROUPS, commandPhrases } from "../lib/commands";
-import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
+import {
+  detectBrowser,
+  installLocalHindi,
+  localHindiStatus,
+  MIN_CLIP_BYTES,
+  Recorder,
+  sarvamTranscribe,
+  WebSpeechEngine,
+  webSpeechSupported,
+  type LocalStatus,
+  type SarvamResult,
+} from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 import type { TabStatus } from "../lib/tabs";
 import Results from "./Results";
@@ -88,8 +99,20 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
   };
   // The speech test still running, if any. It is stopped when the exam starts, or
   // its recogniser (which restarts itself) would fight the exam's for the mic.
-  const speechTestRef = useRef<WebSpeechEngine | null>(null);
+  const speechTestRef = useRef<{ abort(): void } | null>(null);
   useEffect(() => () => speechTestRef.current?.abort(), []);
+  // A result from one engine says nothing about the other: clear it on a switch.
+  const firstEngine = useRef(true);
+  useEffect(() => {
+    if (firstEngine.current) {
+      firstEngine.current = false;
+      return;
+    }
+    speechTestRef.current?.abort();
+    speechTestRef.current = null;
+    setSpeechBusy(false);
+    setSpeechMsg("");
+  }, [engine]);
 
   useEffect(() => {
     (async () => {
@@ -136,6 +159,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
 
   // Real-voice check before handing over: say one Hindi sentence, see what Chrome heard.
   const speechTest = async () => {
+    if (engine === "sarvam") return sarvamSpeechTest();
     unlockAudio();
     setSpeechBusy(true);
     // With Wi-Fi off and offline Hindi installed, test the offline engine.
@@ -161,6 +185,41 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
     } else {
       setSpeechMsg("Nothing heard. Speak closer to the microphone and try again.");
     }
+  };
+
+  // The same check with Sarvam: 5 s recorded, sent through the exam's own /api/stt request.
+  const sarvamSpeechTest = async () => {
+    unlockAudio();
+    setSpeechBusy(true);
+    setSpeechMsg("Starting…");
+    const rec = new Recorder();
+    const test = { abort: () => rec.close() };
+    speechTestRef.current = test;
+    try {
+      await rec.init();
+    } catch {
+      if (speechTestRef.current === test) {
+        speechTestRef.current = null;
+        setSpeechBusy(false);
+        setSpeechMsg("Microphone is blocked. Click the lock icon in the address bar and allow the microphone.");
+      }
+      return;
+    }
+    if (speechTestRef.current !== test) return rec.close(); // stopped: the exam has started
+    rec.start();
+    setSpeechMsg("Listening for 5 seconds… say a Hindi sentence now.");
+    await new Promise((r) => setTimeout(r, 5000));
+    if (speechTestRef.current !== test) return;
+    const clip = await rec.stop();
+    rec.close(); // release the mic; the exam opens its own
+    if (speechTestRef.current !== test) return;
+    setSpeechMsg("Sending to Sarvam…");
+    const keyterms = parseGlossary(glossary).flatMap((g) => [g.english, g.hindi]);
+    const result: SarvamResult = clip && clip.size >= MIN_CLIP_BYTES ? await sarvamTranscribe(clip, keyterms) : { ok: true, text: "" };
+    if (speechTestRef.current !== test) return;
+    speechTestRef.current = null;
+    setSpeechBusy(false);
+    setSpeechMsg(sarvamTestMessage(result));
   };
 
   const begin = () => {
@@ -293,16 +352,21 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                   {micMsg || "Measures room noise. Keep the room quiet."}
                 </span>
               </div>
-              {engine === "webspeech" && (
-                <div className="test">
-                  <button type="button" className="secondary" onClick={speechTest} disabled={speechBusy || !checks?.speech}>
-                    Speech test (5 s)
-                  </button>
-                  <span className={`test-out hint speech-msg ${speechMsg ? "" : "idle"}`} role="status" lang="hi">
-                    {speechMsg || <span lang="en">Say one Hindi sentence; the words Chrome heard appear here.</span>}
-                  </span>
-                </div>
-              )}
+              <div className="test">
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={speechTest}
+                  disabled={speechBusy || !(engine === "sarvam" ? checks?.sarvamKey : checks?.speech)}
+                >
+                  Speech test (5 s)
+                </button>
+                <span className={`test-out hint speech-msg ${speechMsg ? "" : "idle"}`} role="status" lang="hi">
+                  {speechMsg || (
+                    <span lang="en">Say one Hindi sentence; the words {engine === "sarvam" ? "Sarvam" : "Chrome"} heard appear here.</span>
+                  )}
+                </span>
+              </div>
             </div>
             <label className="engine">
               Speech engine
@@ -367,6 +431,12 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                         : "Click Enable offline Hindi once on this laptop to enable offline mode."}
               </span>
             </div>
+            {engine === "sarvam" && (
+              <p className="hint sarvam-offline" role="note">
+                With Sarvam, offline Hindi is not used: if the internet drops, each answer is kept as audio only (<span lang="hi">[ऑडियो 1], [ऑडियो 2]</span> …), is not
+                written later, and is in the answer script for you to listen to.
+              </p>
+            )}
           </section>
 
           <section className="card step start" aria-labelledby="step5">
@@ -495,6 +565,23 @@ function StepHead({ n, id, title, sub }: { n: number; id: string; title: string;
       </div>
     </div>
   );
+}
+
+/** The Sarvam speech test's result, for the teacher. */
+function sarvamTestMessage(r: SarvamResult): string {
+  if (r.ok) return r.text ? `Heard: “${r.text}”` : "Nothing heard. Speak closer to the microphone and try again.";
+  switch (r.why) {
+    case "no-internet":
+      return "No internet: Sarvam could not be reached. Check the internet connection and try again.";
+    case "key-rejected":
+      return `Sarvam rejected the API key (HTTP ${r.status}). Check SARVAM_API_KEY in .env and restart the server.`;
+    case "no-key":
+      return "The server has no Sarvam key. Set SARVAM_API_KEY in .env and restart the server.";
+    case "sarvam-error":
+      return `Sarvam returned an error${r.status ? ` (HTTP ${r.status})` : ""}. Try again in a minute, or use Chrome built-in Hindi.`;
+    default:
+      return "Server not reachable. Check that the BolKe Likho server is still running, then try again.";
+  }
 }
 
 function Mark() {

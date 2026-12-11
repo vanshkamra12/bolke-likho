@@ -481,7 +481,52 @@ export class ChromeEngine implements Engine {
 // ---- Sarvam AI (optional, needs SARVAM_API_KEY on the server) -----------------
 
 /** A clip smaller than this (about a quarter second of opus) holds no speech; skip the request. */
-const MIN_CLIP_BYTES = 2000;
+export const MIN_CLIP_BYTES = 2000;
+
+/**
+ * Why a Sarvam request gave no transcript. "no-internet": the server could not reach
+ * Sarvam (or the laptop is offline); "server": this page's server did not answer;
+ * "key-rejected": Sarvam refused the key; "no-key": the server has none;
+ * "sarvam-error": Sarvam answered with another error (`status`).
+ */
+export type SarvamFailure = "no-internet" | "server" | "key-rejected" | "no-key" | "sarvam-error";
+
+export type SarvamResult = { ok: true; text: string } | { ok: false; why: SarvamFailure; status?: number };
+
+/** One clip through the server's /api/stt (saaras:v4 verbatim): the exam and the setup test share it. */
+export async function sarvamTranscribe(audio: Blob, keyterms: string[]): Promise<SarvamResult> {
+  let res: Response;
+  try {
+    res = await fetch("/api/stt", {
+      method: "POST",
+      headers: {
+        "Content-Type": audio.type || "audio/webm",
+        "X-Keyterms": encodeURIComponent(JSON.stringify(keyterms.slice(0, 50))),
+        // Word for word: never Sarvam's normalised or translated text in an exam script.
+        "X-Sarvam-Mode": "verbatim",
+      },
+      body: audio,
+    });
+  } catch {
+    return { ok: false, why: typeof navigator !== "undefined" && navigator.onLine === false ? "no-internet" : "server" };
+  }
+  if (res.ok) {
+    try {
+      const data = await res.json();
+      return { ok: true, text: String(data.transcript ?? "").trim() };
+    } catch {
+      return { ok: false, why: "server" };
+    }
+  }
+  const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+  if (res.status === 503) return { ok: false, why: "no-key" };
+  if (res.status === 502 && data?.error === "sarvam unreachable") return { ok: false, why: "no-internet" };
+  if (res.status === 502 && data?.error === "sarvam error") {
+    const status = Number(data.status) || undefined;
+    return { ok: false, why: status === 401 || status === 403 ? "key-rejected" : "sarvam-error", status };
+  }
+  return { ok: false, why: "server", status: res.status };
+}
 
 export class SarvamEngine implements Engine {
   readonly name = "Sarvam saaras (server)";
@@ -492,23 +537,11 @@ export class SarvamEngine implements Engine {
 
   async stop(audio: Blob | null): Promise<Heard> {
     if (!audio || audio.size < MIN_CLIP_BYTES) return { text: "", confidence: 0, error: "no-speech" };
-    try {
-      const res = await fetch("/api/stt", {
-        method: "POST",
-        headers: {
-          "Content-Type": audio.type || "audio/webm",
-          "X-Keyterms": encodeURIComponent(JSON.stringify(this.keyterms.slice(0, 50))),
-          // Word for word: never Sarvam's normalised or translated text in an exam script.
-          "X-Sarvam-Mode": "verbatim",
-        },
-        body: audio,
-      });
-      if (!res.ok) return { text: "", confidence: 0, error: res.status === 503 ? "other" : "network" };
-      const data = await res.json();
-      return { text: String(data.transcript ?? "").trim(), confidence: 0 };
-    } catch {
-      return { text: "", confidence: 0, error: "network" };
-    }
+    const r = await sarvamTranscribe(audio, this.keyterms);
+    if (r.ok) return { text: r.text, confidence: 0 };
+    // As before: only "no key on the server" (503) is "other"; every other failure is
+    // treated as the internet gone, so her audio is kept.
+    return { text: "", confidence: 0, error: r.why === "no-key" ? "other" : "network" };
   }
 
   abort() {}

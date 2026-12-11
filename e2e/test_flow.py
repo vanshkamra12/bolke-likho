@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -1421,6 +1421,51 @@ def main():
         page.click("text=Delete all clips")
         page.click("text=Yes, delete all clips")
         page.wait_for_selector("text=0 clips from 0 speakers")
+
+        print("Setup speech test with Sarvam (server answers faked: no real request, no credits)")
+        stt_calls.clear()
+        stt_answer = {}
+
+        def fake_stt_setup(route):
+            h = route.request.headers
+            stt_calls.append({"kt": h.get("x-keyterms"), "mode": h.get("x-sarvam-mode"), "body": route.request.post_data_buffer or b""})
+            if stt_answer.get("abort"):
+                return route.abort()
+            route.fulfill(status=stt_answer["status"], content_type="application/json", body=json.dumps(stt_answer["body"], ensure_ascii=False))
+
+        def sarvam_test(answer):
+            stt_answer.clear()
+            stt_answer.update(answer)
+            page.click("text=Speech test")
+            page.wait_for_function("() => !document.querySelector('.speech-msg').textContent.match(/Starting|Listening|Sending/)", timeout=15000)
+            return page.inner_text(".speech-msg")
+
+        page.route("**/api/config", fake_config)
+        page.route("**/api/stt", fake_stt_setup)
+        page.goto(BASE + "/?reset")
+        check("Setup: no Sarvam offline note while Chrome is chosen", page.locator(".sarvam-offline").count() == 0)
+        page.select_option("label.engine select", "sarvam")
+        note = page.inner_text(".sarvam-offline") if page.locator(".sarvam-offline").count() else ""
+        check("Setup: Sarvam chosen -> step 4 says answers are kept as audio, not written later",
+              "audio only" in note and "not written later" in note and "answer script" in note, note)
+        check("Setup: the Sarvam speech test button is enabled", page.is_enabled("text=Speech test"))
+        msg = sarvam_test({"status": 200, "body": {"transcript": "नमस्ते यह सर्वम परीक्षण है", "model": "saaras:v4", "mode": "verbatim"}})
+        check("Sarvam speech test shows what Sarvam heard", msg == "Heard: “नमस्ते यह सर्वम परीक्षण है”", msg)
+        check("Sarvam speech test: one /api/stt request, verbatim, with the key terms and a 5 s clip",
+              len(stt_calls) == 1 and stt_calls[0]["mode"] == "verbatim" and "जीडीपी" in unquote(stt_calls[0]["kt"] or "")
+              and len(stt_calls[0]["body"]) > 2000, [(c["mode"], len(c["body"])) for c in stt_calls])
+        msg = sarvam_test({"status": 502, "body": {"error": "sarvam error", "status": 403, "detail": {"message": "invalid key"}}})
+        check("Sarvam speech test: key rejected is named", "rejected the API key" in msg and "403" in msg, msg)
+        msg = sarvam_test({"status": 502, "body": {"error": "sarvam unreachable", "detail": "fetch failed"}})
+        check("Sarvam speech test: no internet is named", msg.startswith("No internet"), msg)
+        msg = sarvam_test({"abort": True})
+        check("Sarvam speech test: server not reachable is named", msg.startswith("Server not reachable"), msg)
+        page.select_option("label.engine select", "webspeech")
+        check("Setup: back to Chrome -> Sarvam note and Sarvam result cleared",
+              page.locator(".sarvam-offline").count() == 0 and "Heard" not in page.inner_text(".speech-msg")
+              and "Server not reachable" not in page.inner_text(".speech-msg"), page.inner_text(".speech-msg"))
+        page.unroute("**/api/config")
+        page.unroute("**/api/stt")
         check("no JavaScript errors", not errors, "; ".join(errors))
         browser.close()
 
