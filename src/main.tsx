@@ -2,7 +2,7 @@ import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import Bench from "./screens/Bench";
-import { clearState } from "./lib/storage";
+import { clearLastSetup, clearState } from "./lib/storage";
 // Fonts bundled with the app (no CDN), Latin and Devanagari only. The result file does not use them.
 import "@fontsource/tiro-devanagari-hindi/latin-400.css";
 import "@fontsource/tiro-devanagari-hindi/devanagari-400.css";
@@ -19,6 +19,7 @@ import "./styles.css";
 const params = new URLSearchParams(location.search);
 if (params.has("reset")) {
   clearState();
+  clearLastSetup(); // Setup shows the demo paper again
   params.delete("reset");
   history.replaceState(null, "", location.pathname + (params.toString() ? `?${params}` : "") + location.hash);
 }

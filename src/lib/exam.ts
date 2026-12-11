@@ -40,6 +40,7 @@ import {
   type Heard,
 } from "./speech";
 import { loadAudio, saveAudio, saveState } from "./storage";
+import { archiveResult, countResults } from "./archive";
 import { applySpokenPunctuation, bareWord, digitsToHindiWords, extractNumber, hasDigit, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 import {
   beepError,
@@ -91,6 +92,8 @@ export interface Snapshot {
   connection: Connection;
   /** Self-voicing with no Hindi voice: the app is silent; warn the teacher. */
   voiceMissing: boolean;
+  /** After submit: the result file in the laptop's results archive (count: results now kept). */
+  archive: { status: "saving" } | { status: "saved"; count: number } | { status: "failed" } | null;
 }
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
@@ -261,6 +264,7 @@ export class ExamController {
       heardUnclear: this.heardUnclear,
       connection: this.connection(),
       voiceMissing: this.voiceMissing,
+      archive: this.archive,
     };
   }
 
@@ -1455,6 +1459,17 @@ export class ExamController {
     this.stopProbe();
     this.lateQueue = []; // no late write-up after submit: it would change the record
     this.say(timeUp ? SAY.timeUpSubmitted : SAY.submitted);
+    void this.saveToArchive();
+  }
+
+  /** Keep the finished result file on this laptop, so "New test" can never lose it. */
+  private archive: Snapshot["archive"] = null;
+  private async saveToArchive() {
+    this.archive = { status: "saving" };
+    this.emit();
+    const ok = await archiveResult(this.state, loadAudio);
+    this.archive = ok ? { status: "saved", count: await countResults() } : { status: "failed" };
+    if (!this.disposed) this.emit();
   }
 
   remainingSec(): number {

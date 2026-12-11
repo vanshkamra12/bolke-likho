@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { ExamState } from "../types";
 import { audioList, buildResult, editNote, scriptText } from "../lib/result";
 import { exportedAs, loadAudio, markExported, type ExportKind } from "../lib/storage";
+import { archiveResult } from "../lib/archive";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
 /** Minutes taken, with "under 1 min" rather than "0 min" for a very short test. */
@@ -11,8 +12,10 @@ const fmtTaken = (ms: number) => (ms < 60_000 ? "under 1 min" : `${Math.round(ms
 
 export default function Script({ state, onNewTest }: { state: ExamState; onNewTest: () => void }) {
   const { config } = state;
-  // "New test" deletes the script and every clip, so it asks first, and warns if the
-  // result never left the app (no download, no print / Save as PDF).
+  // "New test" deletes the script and every clip. The result is normally already in the
+  // laptop's results archive (saved at submit), so it goes straight to Setup. Only if
+  // that save failed does it ask first, and warn if the result never left the app
+  // (no download, no print / Save as PDF).
   const [confirmNew, setConfirmNew] = useState(false);
   const [exported, setExported] = useState<ExportKind | null>(() => exportedAs(state));
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,14 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
       newTestRef.current?.focus();
     }
   }, [confirmNew]);
+  const [checking, setChecking] = useState(false);
+  const newTest = async () => {
+    setChecking(true);
+    const kept = await archiveResult(state, loadAudio); // already there: true at once; else one more try
+    setChecking(false);
+    if (kept) onNewTest();
+    else setConfirmNew(true);
+  };
   const cancelNew = () => {
     returnFocus.current = true;
     setConfirmNew(false);
@@ -116,7 +127,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
           </div>
         ) : (
           <div className="toolbar-actions">
-            <button type="button" className="secondary" ref={newTestRef} onClick={() => setConfirmNew(true)}>
+            <button type="button" className="secondary" ref={newTestRef} disabled={checking} onClick={() => void newTest()}>
               New test
             </button>
             <button type="button" className="secondary" onClick={() => void download()}>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamConfig, ExamState } from "./types";
-import { clearState, loadState, saveState } from "./lib/storage";
+import { clearLastSetup, clearState, loadLastSetup, loadState, saveLastSetup, saveState } from "./lib/storage";
 import { watchTabs, type TabStatus } from "./lib/tabs";
 import Setup from "./screens/Setup";
 import Exam from "./screens/Exam";
@@ -19,8 +19,8 @@ const OTHER_TAB = "BolKe Likho is already open in another tab. Close one of them
 
 export default function App() {
   const [exam, setExam] = useState<ExamState | null>(() => loadState());
-  // The paper and settings of the test just ended, for the next student (not saved across reloads).
-  const [previous, setPrevious] = useState<ExamConfig | undefined>();
+  // The last test's paper and settings, for the next student (also kept across a reload).
+  const [previous, setPrevious] = useState<ExamConfig | undefined>(loadLastSetup);
   const [view, setView] = useState<View>(() => savedView(loadState()));
 
   // Only one tab may run the exam (see lib/tabs). A waiting tab shows no exam; when
@@ -44,6 +44,7 @@ export default function App() {
   const start = (config: ExamConfig, baseline?: number) => {
     if (tabRef.current !== "ok") return; // it would delete the exam in the other tab
     clearState();
+    saveLastSetup(config);
     const state: ExamState = { status: "ready", config, current: 1, segments: [], log: [], announced: [] };
     saveState(state);
     setExam(state);
@@ -105,7 +106,11 @@ function DemoReset() {
       {confirm ? (
         <>
           <span>Reset the demo? This exam and its audio are deleted.</span>
-          <button type="button" className="danger" onClick={() => void clearState().finally(() => location.reload())}>
+          <button type="button" className="danger" onClick={() => {
+              clearLastSetup(); // back to the demo paper
+              void clearState().finally(() => location.reload());
+            }}
+          >
             Yes, reset
           </button>
           <button type="button" onClick={() => setConfirm(false)}>

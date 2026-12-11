@@ -199,6 +199,22 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .command-group h3 { margin: 12px 0 4px; font-size: 15px; font-weight: 700; }
 .command-group ul { margin: 0; padding-left: 18px; line-height: 1.55; color: var(--ink-2); }
 
+/* Results on this laptop: below the steps, full width. */
+.card.results { margin-top: 20px; }
+.results-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.results-head h2 { margin: 0; font-family: var(--kalam); font-size: 24px; line-height: 1.25; font-weight: 400; }
+.results-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.results-confirm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 12px; font-size: 15px; font-weight: 600; }
+.results-confirm > span { flex: 1 1 260px; }
+.results-list { width: 100%; border-collapse: collapse; font-size: 15px; }
+.results-list th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.results-list td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: middle; line-height: 1.4; }
+.results-list td:last-child { text-align: right; width: 1%; }
+.results-roll { color: var(--muted); }
+.results-test { display: block; font-size: 13px; color: var(--muted); }
+.results-code { font-size: 14px; letter-spacing: 0.08em; }
+.results-empty { margin: 8px 0 0; }
+
 @media (max-width: 1000px) {
   .setup-grid { grid-template-columns: 1fr; gap: 16px; }
   .side { display: contents; }
@@ -299,6 +315,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .done { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 24px; border: 2px solid #3a3a3a; border-radius: var(--radius); }
 .done p { margin: 0; font-size: 36px; font-weight: 700; color: var(--yellow); }
 .done .primary { background: var(--yellow); color: #000; font-size: 20px; }
+.done .done-saved { font-weight: 400; font-family: var(--sans); font-size: 18px; color: #d0d0d0; }
+.done .done-saved.saved { color: #8fd18f; } /* 8.9:1 on the exam background */
+.done .done-saved.failed { color: #ff8a80; font-weight: 700; }
 .done .primary:hover { background: #ffe14d; }
 
 .net-badge { margin-left: auto; padding: 4px 12px; border-radius: var(--radius); font-size: 18px; border: 2px solid currentColor; }

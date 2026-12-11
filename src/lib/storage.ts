@@ -1,6 +1,6 @@
 // Autosave: exam state in localStorage, audio clips in IndexedDB.
 // Nothing leaves the device unless the teacher picks the optional Sarvam engine.
-import type { ExamState } from "../types";
+import type { ExamConfig, ExamState } from "../types";
 
 const STATE_KEY = "bolke-likho:state:v1";
 /** How this exam's result left the app ("New test" warns if it never did). Kept apart from the
@@ -38,15 +38,10 @@ export function parseSavedState(raw: string | null): ExamState | null {
   } catch {
     return null;
   }
-  const isStr = (x: unknown) => typeof x === "string";
-  const c = v?.config;
   const ok =
     ["ready", "running", "submitted"].includes(v?.status) &&
     Number.isInteger(v.current) &&
-    c && typeof c === "object" &&
-    isStr(c.studentName) && isStr(c.testTitle) && typeof c.minutes === "number" &&
-    Array.isArray(c.questions) && c.questions.every((q: any) => Number.isInteger(q?.n) && isStr(q.text)) &&
-    Array.isArray(c.glossary) && c.glossary.every((g: any) => isStr(g?.english) && isStr(g.hindi)) &&
+    validConfig(v.config) &&
     Array.isArray(v.segments) &&
     v.segments.every((s: any) => isStr(s?.id) && Number.isInteger(s.q) && Array.isArray(s.words) && s.words.every(isStr) && Array.isArray(s.flags)) &&
     Array.isArray(v.log);
@@ -55,7 +50,8 @@ export function parseSavedState(raw: string | null): ExamState | null {
 }
 
 export type ExportKind = "file" | "print";
-const examId = (s: ExamState) => `${s.startedAt ?? ""}-${s.submittedAt ?? ""}`;
+/** One exam, for the export flag and the results archive. */
+export const examId = (s: ExamState) => `${s.startedAt ?? ""}-${s.submittedAt ?? ""}`;
 
 /** Remember that this exam's result was downloaded ("file") or sent to print / Save as PDF ("print"). */
 export function markExported(state: ExamState, how: ExportKind) {
@@ -76,6 +72,46 @@ export function exportedAs(state: ExamState): ExportKind | null {
     return v?.id === examId(state) && (v.how === "file" || v.how === "print") ? v.how : null;
   } catch {
     return null;
+  }
+}
+
+const isStr = (x: unknown) => typeof x === "string";
+/** A config in the shape the screens need (saved state, or the last Setup). */
+function validConfig(c: any): c is ExamConfig {
+  return (
+    Boolean(c) && typeof c === "object" &&
+    isStr(c.studentName) && isStr(c.testTitle) && typeof c.minutes === "number" &&
+    Array.isArray(c.questions) && c.questions.every((q: any) => Number.isInteger(q?.n) && isStr(q.text)) &&
+    Array.isArray(c.glossary) && c.glossary.every((g: any) => isStr(g?.english) && isStr(g.hindi))
+  );
+}
+
+// The last test's paper and settings, so Setup offers them again for the next student,
+// even after a reload. "?reset" and "Demo reset" go back to the demo paper.
+const SETUP_KEY = "bolke-likho:setup:v1";
+
+export function saveLastSetup(config: ExamConfig) {
+  try {
+    localStorage.setItem(SETUP_KEY, JSON.stringify(config));
+  } catch {
+    /* storage full or blocked: Setup shows the demo paper next time */
+  }
+}
+
+export function loadLastSetup(): ExamConfig | undefined {
+  try {
+    const c = JSON.parse(localStorage.getItem(SETUP_KEY) ?? "null");
+    return validConfig(c) ? c : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearLastSetup() {
+  try {
+    localStorage.removeItem(SETUP_KEY);
+  } catch {
+    /* nothing to clear */
   }
 }
 

@@ -131,6 +131,12 @@ Object.defineProperty(window, "speechSynthesis", { value: {
   cancel() { window.__cancels++; const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
   onvoiceschanged: null,
 }});
+// window.__archiveDown: the results archive (its own IndexedDB database) cannot be opened.
+const idbOpen = IDBFactory.prototype.open;
+IDBFactory.prototype.open = function (name, ...rest) {
+  if (name === "bolke-likho-results" && window.__archiveDown) throw new DOMException("archive down (test)", "UnknownError");
+  return idbOpen.call(this, name, ...rest);
+};
 // Every beep the app plays, by pitch (Hz).
 window.__tones = [];
 const oscStart = OscillatorNode.prototype.start;
@@ -696,6 +702,9 @@ def main():
             time.sleep(0.1)
         submit_code = page.inner_text(".done .result-code")
         check("at submit: an 8-character result code for the attendance sheet", re.fullmatch(r"[0-9A-F]{8}", submit_code) is not None, submit_code)
+        page.wait_for_selector(".done-saved.saved", timeout=10000)
+        check("at submit: 'Saved on this laptop (N results)'",
+              re.fullmatch(r"Saved on this laptop \(\d+ results?\)", page.inner_text(".done-saved")) is not None, page.inner_text(".done-saved"))
         page.screenshot(path=f"{ART}/4-submitted.png")
 
         print("Answer script")
@@ -776,20 +785,13 @@ def main():
         page.pdf(path=f"{ART}/answer-script.pdf", format="A4")
         page.emulate_media(media="screen")
 
-        # "New test" deletes the script and its audio, so it must ask first. The result was
-        # downloaded above, so it is the simple confirm.
+        # The result is in the laptop's results archive (saved at submit), so "New test"
+        # goes straight to Setup: nothing to lose, nothing to ask.
         page.click("button:text-is('New test')")
-        check("downloaded -> New test asks a simple confirm",
-              page.is_visible("text=Delete this answer script") and page.locator("text=hasn't been downloaded").count() == 0
-              and page.locator("button:has-text('Download, then start new test')").count() == 0)
-        page.click("text=Cancel")
-        check("Cancel keeps the script, focus back on New test",
-              page.is_visible(".paper") and page.evaluate("document.activeElement.textContent") == "New test")
-        page.click("button:text-is('New test')")
-        page.click("text=Yes, delete")
         page.wait_for_selector("text=Start exam")
-        check("Yes, delete returns to Setup with nothing saved",
-              page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None)
+        check("archived -> New test goes straight to Setup, no dialog, the exam cleared",
+              page.locator("[role=alertdialog]").count() == 0 and page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None)
+        check("…and the result is listed under 'Results on this laptop'", submit_code in page.inner_text(".results"), page.inner_text(".results")[:300])
         check("Setup: voice mode kept after 'New test'", page.evaluate("localStorage.getItem('bolke-likho:voiceMode:v1')") == "self"
               and page.is_checked("input[value=self]"))
         check("Setup after a test: same paper, key terms and time limit",
@@ -799,6 +801,11 @@ def main():
         check("Setup after a test: name and roll number empty, focus on Student name",
               page.get_by_label("Student name").input_value() == "" and page.get_by_label("Roll number").input_value() == ""
               and page.evaluate("document.activeElement === document.querySelector('.grid input')"))
+        page.reload()
+        page.wait_for_selector("text=Start exam")
+        check("…paper and settings still there after a reload",
+              page.inner_text(".count") == "3 questions found" and "chlorophyll=क्लोरोफिल" in page.input_value("#glossary")
+              and page.get_by_label("Student name").input_value() == "", page.input_value("#paper")[:80])
 
         # A damaged save opens Setup instead of a white screen.
         for bad in ['{"status":"running"}', "{not json", '{"status":"running","config":{},"segments":5}']:
@@ -1112,8 +1119,11 @@ def main():
         check("A: both kept lines now have text", "पहला वाक्य बाद में लिखा" in ans and "दूसरा वाक्य बाद में लिखा" in ans and "[ऑडियो" not in ans, ans)
         dictate("वापस आने के बाद नया वाक्य", "प्रश्न 1 में लिख लिया")
         command("प्रश्न दो पढ़ो", "प्रश्न 2।")
+        page.evaluate("window.__archiveDown = true")  # the results archive cannot be written
         command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
+        page.wait_for_selector(".done-saved.failed", timeout=10000)
+        check("archive save failed: the submitted panel says so", "Not saved on this laptop" in page.inner_text(".done-saved"))
         page.click("text=Open answer script")
         page.wait_for_selector("text=Answer script")
         tags = page.locator(".segs .tag").all_inner_texts()
@@ -1126,8 +1136,9 @@ def main():
               and "First words recognised after reconnecting" in log
               and "written later from its audio (बाद में लिखा गया)" in log, log[-1200:])
 
-        print("New test before the result was saved")
+        print("New test when the archive save failed and nothing was downloaded")
         page.click("button:text-is('New test')")
+        page.wait_for_selector("[role=alertdialog]")  # after one more try at the archive
         dlg = page.locator("[role=alertdialog]")
         check("not downloaded -> the warning and three options",
               dlg.inner_text().startswith("This answer script hasn't been downloaded yet. It will be deleted from this laptop.")
@@ -1156,6 +1167,7 @@ def main():
               page.inner_text(".count") == "3 questions found" and "1. प्रकाश संश्लेषण क्या है?" in page.input_value("#paper")
               and page.get_by_label("Student name").input_value() == ""
               and page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None, page.input_value("#paper"))
+        page.evaluate("window.__archiveDown = false")
 
         print("A second tab on the same address")
         page.goto(BASE + "/?reset")
@@ -1238,6 +1250,7 @@ def main():
         time.sleep(1)
         command("परीक्षा शुरू करो", "प्रश्न 1।")
         dictate(f"उत्तर {XSS_I} और {XSS_S}", "प्रश्न 1 में लिख लिया")
+        page.evaluate("window.__archiveDown = true")  # so New test below asks (archive save failed)
         command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
         check("hostile text: the app shows it as text, never as markup",
@@ -1248,9 +1261,13 @@ def main():
         page.evaluate("window.print = () => {}")
         page.click("text=Save as PDF / Print")
         page.click("button:text-is('New test')")
-        check("printed / saved as PDF -> New test asks the simple confirm",
+        page.wait_for_selector("[role=alertdialog]")  # after one more try at the archive
+        check("archive failed, printed / saved as PDF -> New test asks the simple confirm",
               page.is_visible("text=Delete this answer script") and page.locator("text=hasn't been downloaded").count() == 0)
         page.click("text=Cancel")
+        check("simple confirm: Cancel keeps the script, focus back on New test",
+              page.is_visible(".paper") and page.evaluate("document.activeElement.textContent") == "New test")
+        page.evaluate("window.__archiveDown = false")
         with page.expect_download() as dl:
             page.click("text=Download result")
         xpath = os.path.join(ART, "result-hostile.html")
@@ -1266,6 +1283,66 @@ def main():
               got == {"imgs": 0, "scripts": 2, "onattrs": 0, "text": True}, got)
         check("no alert() ran, in the app or the result file", dialogs == [], dialogs)
         xpage.close()
+
+        print("Results on this laptop")
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        page.wait_for_selector(".results-list, .results-empty")
+        if page.locator(".results-list").count():
+            page.click(".results >> text=Clear all")
+            check("Clear all asks first, focus on Cancel",
+                  "Delete all" in page.inner_text(".results-confirm") and page.evaluate("document.activeElement.textContent") == "Cancel")
+            page.click("text=Yes, delete all results")
+        page.wait_for_selector(".results-empty")
+        check("after Clear all: 'No results saved yet.'", page.locator(".results-list tbody tr").count() == 0)
+        codes = []
+        for name in ["अमन", "रीना"]:
+            page.get_by_label("Student name").fill(name)
+            page.click("text=Start exam")
+            time.sleep(1)
+            command("परीक्षा शुरू करो", "प्रश्न 1।")
+            dictate(f"{name} का उत्तर", "प्रश्न 1 में लिख लिया")
+            command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
+            command("हाँ जमा करो", "जमा हो गया")
+            page.wait_for_selector(".done-saved.saved", timeout=10000)
+            codes.append(page.inner_text(".done .result-code"))
+            n = len(codes)
+            check(f"submit {n}: 'Saved on this laptop ({n} result{'s' if n > 1 else ''})'",
+                  page.inner_text(".done-saved") == f"Saved on this laptop ({n} result{'s' if n > 1 else ''})", page.inner_text(".done-saved"))
+            page.click("text=Open answer script")
+            page.wait_for_selector("text=Answer script")
+            page.click("button:text-is('New test')")
+            page.wait_for_selector("text=Start exam")
+        rows = page.locator(".results-list tbody tr")
+        check("Setup lists both results: name, time and code", rows.count() == 2
+              and all(c in page.inner_text(".results-list") for c in codes) and "अमन" in page.inner_text(".results-list")
+              and "रीना" in page.inner_text(".results-list"), page.inner_text(".results")[:400])
+        page.reload()
+        page.wait_for_selector(".results-list")
+        check("after a reload: still 2 results", page.locator(".results-list tbody tr").count() == 2)
+        with page.expect_download() as dl:
+            page.locator(".results-list tbody tr").nth(0).locator("button:text-is('Download')").click()
+        one = open(dl.value.path(), encoding="utf-8").read()
+        check("Download (one row): that student's result file", "रीना का उत्तर" in one and f'id="result-code">{codes[1]}<' in one, dl.value.suggested_filename)
+        with page.expect_download() as dl:
+            page.click("text=Download all (.zip)")
+        import zipfile
+        zpath = os.path.join(ART, "results.zip")
+        dl.value.save_as(zpath)
+        with zipfile.ZipFile(zpath) as z:
+            names = z.namelist()
+            bodies = [z.read(n).decode("utf-8") for n in names]
+        check("Download all: one zip with both result files",
+              dl.value.suggested_filename.endswith(".zip") and len(names) == 2 and all(n.endswith(".html") for n in names)
+              and all(any(f'id="result-code">{c}<' in b for b in bodies) for c in codes), names)
+        page.click(".results >> text=Clear all")
+        page.keyboard.press("Escape")
+        check("Clear all: Esc cancels, the results stay", page.locator(".results-list tbody tr").count() == 2
+              and page.locator(".results-confirm").count() == 0)
+        page.click(".results >> text=Clear all")
+        page.click("text=Yes, delete all results")
+        page.wait_for_selector(".results-empty")
+        check("Clear all, confirmed: the list is empty", page.locator(".results-list").count() == 0)
 
         print("Accuracy bench")
         page.goto(BASE + "/?bench")

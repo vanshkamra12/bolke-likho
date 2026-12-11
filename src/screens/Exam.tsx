@@ -157,7 +157,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing, archive } = snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -298,6 +298,15 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
               जमा हो गया <span lang="en">· Submitted</span>
             </p>
             <ResultCode state={state} />
+            {archive && (
+              <p className={`done-saved ${archive.status}`} lang="en" role="status">
+                {archive.status === "saved"
+                  ? `Saved on this laptop (${archive.count} ${archive.count === 1 ? "result" : "results"})`
+                  : archive.status === "saving"
+                    ? "Saving on this laptop…"
+                    : "Not saved on this laptop. Open the answer script and download the result."}
+              </p>
+            )}
             <button type="button" className="primary" onClick={() => onOpenScript(state)}>
               Open answer script (teacher) →
             </button>

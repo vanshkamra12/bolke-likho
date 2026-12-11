@@ -6,6 +6,7 @@ import { COMMAND_GROUPS, commandPhrases } from "../lib/commands";
 import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 import type { TabStatus } from "../lib/tabs";
+import Results from "./Results";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -474,6 +475,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
           </section>
         </aside>
       </div>
+      <Results />
     </main>
   );
 }
