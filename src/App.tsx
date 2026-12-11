@@ -1,22 +1,46 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ExamConfig, ExamState } from "./types";
 import { clearState, loadState, saveState } from "./lib/storage";
+import { watchTabs, type TabStatus } from "./lib/tabs";
 import Setup from "./screens/Setup";
 import Exam from "./screens/Exam";
 import Script from "./screens/Script";
 
 type View = { name: "setup" } | { name: "exam"; resumed: boolean; baseline?: number } | { name: "script" };
 
+/** The screen for the saved exam, as on opening the page. */
+function savedView(saved: ExamState | null): View {
+  if (saved?.status === "running" || saved?.status === "ready") return { name: "exam", resumed: true };
+  if (saved?.status === "submitted") return { name: "script" };
+  return { name: "setup" };
+}
+
+const OTHER_TAB = "BolKe Likho is already open in another tab. Close one of them.";
+
 export default function App() {
   const [exam, setExam] = useState<ExamState | null>(() => loadState());
-  const [view, setView] = useState<View>(() => {
-    const saved = loadState();
-    if (saved?.status === "running" || saved?.status === "ready") return { name: "exam", resumed: true };
-    if (saved?.status === "submitted") return { name: "script" };
-    return { name: "setup" };
-  });
+  const [view, setView] = useState<View>(() => savedView(loadState()));
+
+  // Only one tab may run the exam (see lib/tabs). A waiting tab shows no exam; when
+  // the other tab closes, it reads the saved exam again, which may have moved on.
+  const [tab, setTab] = useState<TabStatus>("checking");
+  const tabRef = useRef<TabStatus>("checking");
+  useEffect(
+    () =>
+      watchTabs((s) => {
+        if (s === "ok" && tabRef.current === "blocked") {
+          const saved = loadState();
+          setExam(saved);
+          setView(savedView(saved));
+        }
+        tabRef.current = s;
+        setTab(s);
+      }),
+    [],
+  );
 
   const start = (config: ExamConfig, baseline?: number) => {
+    if (tabRef.current !== "ok") return; // it would delete the exam in the other tab
     clearState();
     const state: ExamState = { status: "ready", config, current: 1, segments: [], log: [], announced: [] };
     saveState(state);
@@ -25,6 +49,7 @@ export default function App() {
   };
 
   const reset = () => {
+    if (tabRef.current !== "ok") return;
     clearState();
     setExam(null);
     setView({ name: "setup" });
@@ -32,6 +57,11 @@ export default function App() {
 
   return (
     <>
+      {tab === "blocked" && (
+        <div className="banner other-tab" role="alert">
+          {OTHER_TAB}
+        </div>
+      )}
       {screen()}
       {DEMO && <DemoReset />}
     </>
@@ -39,6 +69,8 @@ export default function App() {
 
   function screen() {
     if (view.name === "exam" && exam) {
+      // Not even for a moment: the exam would load and save while the other tab runs it.
+      if (tab !== "ok") return null;
       return (
         <Exam
           initial={exam}
@@ -56,7 +88,7 @@ export default function App() {
     if (view.name === "script" && exam) {
       return <Script state={exam} onNewTest={reset} />;
     }
-    return <Setup onStart={start} />;
+    return <Setup onStart={start} tab={tab} />;
   }
 }
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExamState, Segment } from "../types";
 import { ExamController, type Connection, type ListenKind, type Snapshot } from "../lib/exam";
-import { stopSpeaking } from "../lib/voice";
+import { onVoiceStuck, stopSpeaking, voiceStuck } from "../lib/voice";
 import { useResultCode } from "./Script";
 
 /**
@@ -65,6 +65,9 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const doneRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Chrome's voice stopped speaking (see voice.ts): tell the teacher how to fix it.
+  const [stuck, setStuck] = useState(voiceStuck);
+  useEffect(() => onVoiceStuck(setStuck), []);
 
   useEffect(() => {
     const c = new ExamController(initial, { resumed, noiseBaseline: baseline });
@@ -201,6 +204,11 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           <div className="banner voice-missing" role="alert">
             Teacher: this computer has no Hindi voice, so the app will not speak. Install one (steps in Setup) and restart Chrome, or use
             Screen-reader mode. <span lang="hi">· हिंदी आवाज़ नहीं है</span>
+          </div>
+        )}
+        {stuck && (
+          <div className="banner voice-stuck" role="alert">
+            Chrome's voice has stopped. Answers are still saved. Quit Chrome (Cmd+Q on Mac, Alt+F4 on Windows) and reopen this page.
           </div>
         )}
         {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}

@@ -76,6 +76,7 @@ let lastCancel = 0;
 let mode: VoiceMode = "self";
 export function setVoiceMode(m: VoiceMode) {
   mode = m;
+  if (m === "screenreader") setStuck(false); // replies go to the screen reader, not Chrome's voice
 }
 
 let announceParts: string[] = [];
@@ -132,34 +133,103 @@ export function stopSpeaking() {
   finishCurrent?.();
 }
 
+// ---- Stuck voice ------------------------------------------------------------------
+// Chrome's speech can stop for the whole browser: speak() is accepted but nothing is
+// ever said, and only quitting Chrome fixes it. Each part must start within START_MS;
+// if not, it is cancelled and tried once more, and if that fails too the voice is
+// marked stuck: three low beeps for the student and a banner for the teacher.
+// Dictation does not use the voice, so answers are still written and saved.
+
+const START_MS = 2000;
+let stuck = false;
+const stuckListeners = new Set<(stuck: boolean) => void>();
+
+/** Chrome accepted speech but did not start it, even after a retry. */
+export function voiceStuck() {
+  return stuck;
+}
+
+/** Called when the stuck state changes. Returns the unsubscribe function. */
+export function onVoiceStuck(fn: (stuck: boolean) => void): () => void {
+  stuckListeners.add(fn);
+  return () => stuckListeners.delete(fn);
+}
+
+function setStuck(value: boolean) {
+  if (stuck === value) return;
+  stuck = value;
+  if (value) {
+    console.warn("BolKe Likho: Chrome's voice did not start, even after a retry. Quit and reopen Chrome.");
+    beepStuck();
+  } else {
+    console.info("BolKe Likho: Chrome's voice is speaking again.");
+  }
+  for (const fn of stuckListeners) fn(value);
+}
+
 function speakOne(part: string, rate: number): Promise<void> {
   return new Promise<void>((resolve) => {
-    const u = new SpeechSynthesisUtterance(part);
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    let current: SpeechSynthesisUtterance | null = null;
+    let finished = false;
     const finish = () => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
-      live.delete(u);
+      clearTimeout(watchdog);
+      if (current) live.delete(current);
       if (finishCurrent === finish) finishCurrent = null;
       resolve();
     };
     finishCurrent = finish;
-    live.add(u);
-    u.lang = "hi-IN";
-    if (hindiVoice) u.voice = hindiVoice;
-    u.rate = rate;
-    u.onend = finish;
-    u.onerror = finish;
-    // Safety net: never hang if the browser drops the 'end' event. If it is still
-    // speaking when the timer runs out (slow voice), wait a little longer, up to 3 times.
-    let extra = 0;
-    const guard = () => {
-      if (speechSynthesis.speaking && extra++ < 3) timer = setTimeout(guard, 1500);
-      else finish();
+
+    /** One try at speaking the part. `last`: no retry after this one. */
+    const attempt = (last: boolean) => {
+      const u = new SpeechSynthesisUtterance(part);
+      current = u;
+      live.add(u);
+      u.lang = "hi-IN";
+      if (hindiVoice) u.voice = hindiVoice;
+      u.rate = rate;
+      u.onstart = () => {
+        clearTimeout(watchdog);
+        setStuck(false);
+      };
+      u.onend = finish;
+      u.onerror = finish;
+      // Safety net: never hang if the browser drops the 'end' event. If it is still
+      // speaking when the timer runs out (slow voice), wait a little longer, up to 3 times.
+      let extra = 0;
+      const guard = () => {
+        if (speechSynthesis.speaking && extra++ < 3) timer = setTimeout(guard, 1500);
+        else finish();
+      };
+      clearTimeout(timer);
+      timer = setTimeout(guard, 2000 + part.length * 120);
+      // Not started in time: cancel and try once more, or give up and mark the voice stuck.
+      watchdog = setTimeout(() => {
+        if (finished) return;
+        if (last) {
+          setStuck(true);
+          finish();
+          return;
+        }
+        u.onstart = u.onend = u.onerror = null; // cancel() would fire onerror and end the part
+        clearTimeout(timer);
+        live.delete(u);
+        speechSynthesis.cancel();
+        lastCancel = performance.now();
+        setTimeout(() => {
+          if (!finished) attempt(true);
+        }, 100);
+      }, START_MS);
+      // After the tab was hidden Chrome can leave synthesis paused; speak() then queues silently.
+      if (speechSynthesis.paused) speechSynthesis.resume();
+      speechSynthesis.speak(u);
     };
-    timer = setTimeout(guard, 2000 + part.length * 120);
-    // After the tab was hidden Chrome can leave synthesis paused; speak() then queues silently.
-    if (speechSynthesis.paused) speechSynthesis.resume();
-    speechSynthesis.speak(u);
+    // Already stuck: one try per part, so the queue is not held up twice as long.
+    attempt(stuck);
   });
 }
 
@@ -254,14 +324,14 @@ export function unlockAudio() {
   }
 }
 
-function tone(freq: number, ms: number, volume = 0.15) {
+function tone(freq: number, ms: number, volume = 0.15, delayMs = 0) {
   if (!ctx) return;
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.frequency.value = freq;
   gain.gain.value = volume;
   osc.connect(gain).connect(ctx.destination);
-  const t = ctx.currentTime;
+  const t = ctx.currentTime + delayMs / 1000;
   gain.gain.setValueAtTime(volume, t);
   gain.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
   osc.start(t);
@@ -271,3 +341,7 @@ function tone(freq: number, ms: number, volume = 0.15) {
 export const beepListen = () => tone(880, 120); // high: microphone is live
 export const tickStop = () => tone(440, 80, 0.1); // low: stopped listening
 export const beepError = () => tone(220, 250, 0.15); // long and low: not understood
+/** Three short, very low beeps: Chrome's voice has stopped (see setStuck). */
+export function beepStuck() {
+  for (let i = 0; i < 3; i++) tone(150, 150, 0.2, i * 250);
+}

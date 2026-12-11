@@ -5,6 +5,7 @@ import { parseGlossary, parseQuestions } from "../lib/flags";
 import { COMMAND_GROUPS, commandPhrases } from "../lib/commands";
 import { detectBrowser, installLocalHindi, localHindiStatus, Recorder, WebSpeechEngine, webSpeechSupported, type LocalStatus } from "../lib/speech";
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
+import type { TabStatus } from "../lib/tabs";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -41,7 +42,8 @@ interface Checks {
   sarvamKey: boolean;
 }
 
-export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?: number) => void }) {
+/** tab: "blocked" if BolKe Likho is open in another tab; "checking" for a moment on opening. Start waits for "ok". */
+export default function Setup({ onStart, tab = "ok" }: { onStart: (c: ExamConfig, baseline?: number) => void; tab?: TabStatus }) {
   const [studentName, setStudentName] = useState("सीमा");
   const [rollNo, setRollNo] = useState("10-07");
   const [testTitle, setTestTitle] = useState("Class 10 practice test (demo)");
@@ -170,13 +172,16 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const blocked = checks ? !checks.speech && engine === "webspeech" : false;
   const required = checks ? [checks.browser.supported, checks.speech, checks.secure, checks.hindiVoice] : [];
   const passed = required.filter(Boolean).length;
-  const startHint = !questions.length
-    ? "Add at least one question to the paper to start."
-    : !minutesValid
-      ? "Enter a time limit (1 to 180 minutes) to start."
-      : blocked
-        ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
-        : null;
+  const startHint =
+    tab === "blocked"
+      ? "BolKe Likho is already open in another tab. Close one of them."
+      : !questions.length
+        ? "Add at least one question to the paper to start."
+        : !minutesValid
+          ? "Enter a time limit (1 to 180 minutes) to start."
+          : blocked
+            ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
+            : null;
 
   return (
     <main className="setup">
@@ -353,7 +358,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
           <section className="card step start" aria-labelledby="step5">
             <StepHead n={5} id="step5" title="Hand over to the student" sub="The app greets her by name and explains the keys aloud in Hindi." />
             <div className="start-row">
-              <button type="button" className="primary" onClick={begin} disabled={!questions.length || !minutesValid || blocked}>
+              <button type="button" className="primary" onClick={begin} disabled={tab !== "ok" || !questions.length || !minutesValid || blocked}>
                 Start exam
                 <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
                   <path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

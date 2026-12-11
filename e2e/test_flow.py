@@ -123,11 +123,18 @@ Object.defineProperty(window, "speechSynthesis", { value: {
   speak(u) {
     if (u.text.trim()) { window.__spoken.push(u.text); window.__rates.push([u.text, u.rate]); }
     this._cur = u;
+    // window.__ttsStuck: Chrome's voice has stopped; speak() is accepted but never starts or ends.
+    if (window.__ttsStuck && u.text.trim()) { (window.__stuckSpeaks = window.__stuckSpeaks || []).push(u.text); return; }
+    setTimeout(() => u.onstart && u.onstart(), 1);
     u._t = setTimeout(() => u.onend && u.onend(), window.__slowSpeech ? 4000 : 5);
   },
   cancel() { window.__cancels++; const u = this._cur; if (u) { clearTimeout(u._t); this._cur = null; u.onerror && u.onerror({ error: "interrupted" }); } },
   onvoiceschanged: null,
 }});
+// Every beep the app plays, by pitch (Hz).
+window.__tones = [];
+const oscStart = OscillatorNode.prototype.start;
+OscillatorNode.prototype.start = function (...a) { window.__tones.push(Math.round(this.frequency.value)); return oscStart.apply(this, a); };
 """
 
 passed = 0
@@ -1107,6 +1114,71 @@ def main():
               and "Chrome speech service confirmed" in log
               and "First words recognised after reconnecting" in log
               and "written later from its audio (बाद में लिखा गया)" in log, log[-1200:])
+        print("A second tab on the same address")
+        page.goto(BASE + "/?reset")
+        page.wait_for_selector("text=Start exam")
+        page2 = ctx.new_page()
+        page2.on("pageerror", lambda e: errors.append("second tab: " + str(e)))
+        page2.goto(BASE)
+        page2.wait_for_selector(".other-tab", timeout=5000)
+        OTHER_TAB = "BolKe Likho is already open in another tab. Close one of them."
+        check("second tab: 'already open in another tab' banner", page2.inner_text(".other-tab") == OTHER_TAB, page2.inner_text(".other-tab"))
+        check("second tab: Start exam disabled, with the reason under it",
+              page2.is_disabled("button:has-text('Start exam')") and OTHER_TAB in page2.inner_text(".start"), page2.inner_text(".start"))
+        time.sleep(1.2)  # a few pings later
+        check("first tab keeps working: no banner, Start exam enabled",
+              page.locator(".other-tab").count() == 0 and page.is_enabled("button:has-text('Start exam')"))
+
+        print("Chrome's voice stops (speak() accepted, never started)")
+        console_msgs = []
+        page.on("console", lambda m: console_msgs.append(m.text))
+        page.click("text=Start exam")
+        wait_spoken("नमस्ते सीमा")
+        command("परीक्षा शुरू करो", "प्रश्न 1।")
+        check("voice working: no 'voice stopped' banner", page.locator(".voice-stuck").count() == 0)
+        reset_spoken()
+        page.evaluate("window.__ttsStuck = true; window.__tones = []; window.__stuckSpeaks = []")
+        give_command("प्रश्न दोबारा पढ़ो")
+        page.wait_for_selector(".voice-stuck", timeout=8000)
+        check("voice stuck: teacher banner (role=alert) with the fix",
+              page.inner_text(".voice-stuck") == "Chrome's voice has stopped. Answers are still saved. Quit Chrome (Cmd+Q on Mac, Alt+F4 on Windows) and reopen this page."
+              and page.get_attribute(".voice-stuck", "role") == "alert", page.inner_text(".voice-stuck"))
+        # The reply is spoken in parts: the first part is tried twice, then (stuck) each later part once.
+        tries = page.evaluate("window.__stuckSpeaks")
+        check("voice stuck: the first part cancelled and tried once more, later parts once",
+              len(tries) >= 2 and tries[0] == tries[1] and len(set(tries[1:])) == len(tries[1:]), tries)
+        tones = page.evaluate("window.__tones")
+        check("voice stuck: three low beeps", tones.count(150) == 3, tones)
+        check("voice stuck: logged", any("voice did not start" in m for m in console_msgs), console_msgs[-5:])
+        speak_answer("आवाज़ रुकने पर भी उत्तर सुरक्षित है")
+        page.wait_for_selector(".answer >> text=आवाज़ रुकने पर भी उत्तर सुरक्षित है", timeout=5000)
+        check("voice stuck: the answer is still written and saved",
+              "आवाज़ रुकने पर भी उत्तर सुरक्षित है" in (page.evaluate("localStorage.getItem('bolke-likho:state:v1')") or ""))
+        check("voice stuck: the banner stays", page.locator(".voice-stuck").count() == 1)
+        check("voice stuck: the earcon is not repeated for every reply", page.evaluate("window.__tones").count(150) == 3, page.evaluate("window.__tones"))
+        page.evaluate("window.__ttsStuck = false")
+        command("प्रश्न दोबारा पढ़ो", "प्रश्न 1।")
+        page.wait_for_selector(".voice-stuck", state="detached", timeout=5000)
+        check("voice speaks again: the banner clears by itself", page.locator(".voice-stuck").count() == 0)
+
+        # The exam runs in the first tab; the second tab still waits and shows no exam.
+        check("second tab during the exam: still blocked, no exam on it",
+              page2.locator(".other-tab").count() == 1 and page2.locator(".exam-app").count() == 0)
+        # The first tab goes away: the second takes over and reads the saved exam afresh.
+        page.goto("about:blank")
+        page2.wait_for_selector(".exam-app", timeout=5000)
+        check("first tab gone: the second tab opens the exam where it was, banner gone",
+              page2.locator(".other-tab").count() == 0 and "आवाज़ रुकने पर भी उत्तर सुरक्षित है" in page2.inner_text(".answer")
+              and "Press Space" in page2.inner_text(".exam-app"), page2.inner_text(".exam-app")[:300])
+        # Opened again, the first tab is now the later one: it waits.
+        page.goto(BASE)
+        page.wait_for_selector(".other-tab", timeout=5000)
+        check("reopened tab is blocked while the other runs the exam", page.locator(".exam-app").count() == 0)
+        page2.close()
+        page.wait_for_selector(".exam-app", timeout=5000)
+        check("other tab closed: this one continues the same exam",
+              page.locator(".other-tab").count() == 0 and "आवाज़ रुकने पर भी उत्तर सुरक्षित है" in page.inner_text(".answer"))
+
         print("Hostile text typed by the teacher and said by the student")
         dialogs = []
         page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))

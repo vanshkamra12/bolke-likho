@@ -124,6 +124,9 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   color: var(--margin-red); font-weight: 700; transform: rotate(-2deg); -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .banner.voice-missing { background: #5c0000; color: #fff; border: 2px solid #ff8a80; font-family: var(--sans); font-size: 17px; }
+.banner.voice-stuck { background: #5c0000; color: #fff; border: 2px solid #ff8a80; font-family: var(--sans); font-size: 20px; }
+/* Another tab has the exam: on top of every screen, light or dark. */
+.banner.other-tab { background: #5c0000; color: #fff; border-radius: 0; font-family: var(--sans); font-size: 22px; padding: 16px 24px; }
 .demo-reset { position: fixed; left: 12px; bottom: 12px; z-index: 20; display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: rgba(28, 27, 25, 0.85); color: #fff; border-radius: 6px; font: 13px var(--sans); }
 .demo-reset button { font: inherit; padding: 4px 10px; border-radius: 4px; border: 1px solid #888; background: #333; color: #fff; cursor: pointer; }
 .demo-reset button.danger { background: #8b1a1a; border-color: #ff8a80; }
