@@ -270,6 +270,9 @@ def main():
         page.wait_for_selector("text=Start exam")
         check("setup shows system checks (incl. browser)", page.locator(".check").count() == 5)
         check("Sarvam shows 'key not set'", "Key not set" in page.inner_text(".checks"))
+        check("Sarvam row: no .env instructions for the teacher, 5 checks",
+              ".env" not in page.inner_text(".checks") and "Not set up on this laptop; the free Chrome engine is used." in page.inner_text(".checks")
+              and page.locator(".checks > *").count() == 5, page.inner_text(".checks"))
         check("key-terms hint warns against answer keywords", "not answer keywords" in page.inner_text(".setup"))
         # "How the student hears the app": each radio sits to the left of its text, and the text selects it.
         geo = page.evaluate("""() => [...document.querySelectorAll('.voice-mode label')].map((l) => {
@@ -314,6 +317,9 @@ def main():
         page.screenshot(path=f"{ART}/1-setup.png", full_page=True)
 
         print("Exam flow")
+        check("Setup: demo key terms hold no answer keyword (chlorophyll)", "chlorophyll" not in page.input_value("#glossary"), page.input_value("#glossary"))
+        # The flows below test a key-term suggestion with chlorophyll, so the teacher types it in.
+        page.fill("#glossary", "chlorophyll=क्लोरोफिल\nGDP=जीडीपी\nphotosynthesis=फोटोसिंथेसिस")
         # Start pressed while a second speech test is still listening: the test must stop.
         page.click("text=Speech test")
         page.click("text=Start exam")
@@ -668,7 +674,7 @@ def main():
 
         print("Submit")
         command("उत्तर जमा करो", "2 प्रश्नों के उत्तर, प्रश्न 3 खाली")
-        command("बाद में", "जमा करने के लिए बोलिए")  # unclear reply: asked again
+        command("बाद में", "जमा करूँ? हाँ या नहीं")  # unclear reply: asked again
         command("हाँ जमा करो", "जमा हो गया")
         dictate("और कुछ", "परीक्षा जमा हो चुकी है")
         check("Submitted panel scrolled into view", in_view(".done"))
@@ -767,6 +773,8 @@ def main():
         page.wait_for_selector("text=Start exam")
         check("Yes, delete returns to Setup with nothing saved",
               page.evaluate("localStorage.getItem('bolke-likho:state:v1')") is None)
+        check("Setup: voice mode kept after 'New test'", page.evaluate("localStorage.getItem('bolke-likho:voiceMode:v1')") == "self"
+              and page.is_checked("input[value=self]"))
 
         # A damaged save opens Setup instead of a white screen.
         for bad in ['{"status":"running"}', "{not json", '{"status":"running","config":{},"segments":5}']:
@@ -807,6 +815,14 @@ def main():
         command_text = "तेज़ बोलो"
         give_command(command_text)
         check("speed is the screen reader's own setting", wait_live("स्क्रीन रीडर की सेटिंग"), live_text())
+        page.click("text=Teacher: discard test")
+        page.click("text=Yes, discard")
+        page.wait_for_selector("text=Start exam")
+        check("Setup: voice mode remembered after 'discard test'", page.is_checked("input[value=screenreader]"))
+        page.reload()
+        page.wait_for_selector("text=Start exam")
+        check("Setup: voice mode remembered after a reload", page.is_checked("input[value=screenreader]"))
+        page.check("input[value=self]")
         print("Offline and back online")
         page.goto(BASE + "/?reset")
         page.wait_for_selector("text=Start exam")
@@ -884,7 +900,7 @@ def main():
         time.sleep(2.5)  # the kept clip is replayed (no words in this fake)
         dictate("वापस आने के बाद का उत्तर", "प्रश्न 2 में लिख लिया")
         check("dictation works after coming back", "वापस आने के बाद" in page.inner_text(".answer"))
-        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
 
         page.click("text=Open answer script")
@@ -961,7 +977,7 @@ def main():
         ctx.set_offline(False)
         check("(b) back online: told", wait_spoken("इंटरनेट वापस आ गया", 10), spoken())
         check("(b) badge 'ऑनलाइन'", badge() == "ऑनलाइन", badge())
-        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
         page.click("text=Open answer script")
         page.wait_for_selector("text=Answer script")
@@ -1014,7 +1030,7 @@ def main():
         checks_text = page.inner_text(".checks")
         check("Setup: no Hindi voice warns, with Windows and Mac steps",
               "the app will stay silent rather than read Hindi in an English voice" in checks_text
-              and "Add voices" in checks_text and "Spoken Content" in checks_text, checks_text[-500:])
+              and "Language & region" in checks_text and "Text-to-speech" in checks_text and "Spoken Content" in checks_text, checks_text[-500:])
         reset_spoken()
         page.click("text=Start exam")
         page.wait_for_selector(".voice-missing", timeout=5000)
@@ -1072,7 +1088,7 @@ def main():
         check("A: both kept lines now have text", "पहला वाक्य बाद में लिखा" in ans and "दूसरा वाक्य बाद में लिखा" in ans and "[ऑडियो" not in ans, ans)
         dictate("वापस आने के बाद नया वाक्य", "प्रश्न 1 में लिख लिया")
         command("प्रश्न दो पढ़ो", "प्रश्न 2।")
-        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
         page.click("text=Open answer script")
         page.wait_for_selector("text=Answer script")
@@ -1101,7 +1117,7 @@ def main():
         time.sleep(1)
         command("परीक्षा शुरू करो", "प्रश्न 1।")
         dictate(f"उत्तर {XSS_I} और {XSS_S}", "प्रश्न 1 में लिख लिया")
-        command("उत्तर जमा करो", "जमा करने के लिए बोलिए")
+        command("उत्तर जमा करो", "जमा करूँ? हाँ या नहीं")
         command("हाँ जमा करो", "जमा हो गया")
         check("hostile text: the app shows it as text, never as markup",
               page.evaluate("document.querySelectorAll('img').length") == 0 and "<img src=x onerror=alert(1)>" in page.inner_text(".exam-app"))

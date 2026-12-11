@@ -22,7 +22,7 @@ function lineCount(n: number): string {
 
 export const SAY = {
   greet: (name: string) =>
-    `नमस्ते ${name}। उत्तर लिखवाने के लिए स्पेस दबाइए, बोलिए, फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। अब एंटर दबाकर बोलिए: परीक्षा शुरू करो।`,
+    `नमस्ते ${name}। उत्तर लिखवाने के लिए स्पेस दबाइए, बीप के बाद बोलिए, और रोकने के लिए फिर स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए, रुकने पर वह अपने आप बंद हो जाता है। अब एंटर दबाकर बोलिए: परीक्षा शुरू करो।`,
   resumed: (q: number, timeLeft: string) => `परीक्षा जारी: प्रश्न ${q}। ${timeLeft}`,
   micBlocked: "माइक बंद है, शिक्षक को बुलाइए।",
   noisy: "शोर ज़्यादा है, माइक पास रखें।",
@@ -53,7 +53,8 @@ export const SAY = {
   lateWritten: "पिछले ऑडियो लिख दिए गए।",
   retrying: "एक पल, दोबारा पढ़ रहे हैं।",
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
-  notUnderstood: "समझ नहीं आया। मदद के लिए बोलिए: मदद।",
+  /** What Chrome heard is said back, so she knows what went wrong. */
+  notUnderstood: (heard: string) => (heard.trim() ? `समझ नहीं आया। सुना: '${heard.trim()}'।` : "समझ नहीं आया।"),
   /** A dictation that was only "लाइन 1": half a command, or really her answer? */
   writeLineAsAnswer: "क्या इसे उत्तर में लिखूँ? हाँ या नहीं।",
   useEnterForCommands: "आदेश के लिए एंटर दबाकर बोलिए।",
@@ -67,7 +68,7 @@ export const SAY = {
     `प्रश्न ${q}, कुल ${total}। ${lineCount(lines)}। ${timeLeft}`,
   alreadyRunning: "परीक्षा पहले से चल रही है।",
   alreadySubmitted: "परीक्षा जमा हो चुकी है।",
-  started: (questions: number, minutes: number) => `${questions} प्रश्न, ${minutes} मिनट। शुरू।`,
+  started: (questions: number, minutes: number) => `${questions} प्रश्न, ${minutes} मिनट। शुरू। अटकें तो एंटर दबाकर बोलिए: मदद।`,
   totalTime: (minutes: number) => `कुल समय ${minutes} मिनट है।`,
   minutesLeft: (m: number) => `${m} मिनट बचे हैं।`,
   timeLeft(sec: number): string {
@@ -88,7 +89,7 @@ export const SAY = {
   nothingWritten: (q: number) => `प्रश्न ${q} में अभी कुछ नहीं लिखा।`,
   audioOnlyPart: "यह हिस्सा केवल आवाज़ में सुरक्षित है।",
   answerPart: (i: number, text: string | null) => `हिस्सा ${i}। ${text ?? "केवल आवाज़।"}`,
-  deleted: (preview: string) => `हटा दिया: ${preview}।`,
+  deleted: (preview: string) => `हटा दिया: ${preview}। वापस चाहिए तो बोलिए: वापस लाओ।`,
   linePart: (n: number, text: string) => `लाइन ${n}। ${text}`,
   noSuchLine: (n: number, lines: number) => `लाइन ${n} नहीं है। इस प्रश्न में ${lines ? lineCount(lines) + " " + (lines === 1 ? "है" : "हैं") : "अभी कुछ नहीं लिखा"}।`,
   nothingToDelete: "हटाने को कुछ नहीं है।",
@@ -112,7 +113,7 @@ export const SAY = {
   // Yes/no questions
   didYouSay: (phrase: string) => `क्या आपने कहा: ${phrase}? हाँ या नहीं।`,
   wasItCommand: "क्या यह आदेश था? हाँ या नहीं।",
-  unsureHeard: (text: string) => `पक्का नहीं सुना। आपने कहा: ${text}। सही है?`,
+  unsureHeard: (text: string) => `पक्का नहीं सुना। आपने कहा: ${text}। सही है? हाँ या नहीं।`,
   isItRight: "सही है? हाँ या नहीं।",
   rejectedSegment: "हटा दिया, दोबारा बोलिए।",
   nothingDone: "ठीक है, कुछ नहीं किया।",
@@ -120,10 +121,10 @@ export const SAY = {
 
   // Doubtful words
   noWordsToCheck: "जाँचने को कोई शब्द नहीं है।",
-  glossaryMeant: (suggestion: string) => `क्या आपका मतलब ${suggestion} है?`,
-  wordUnsure: (spoken: string) => `यह शब्द पक्का नहीं: ${spoken}। सही है?`,
-  resayWord: "स्पेस दबाकर शब्द दोबारा बोलिए, या स्पेलिंग बोलिए।",
-  sayAgainOrSpell: "दोबारा बोलिए, या स्पेलिंग बोलिए।",
+  glossaryMeant: (suggestion: string) => `क्या आपका मतलब ${suggestion} है? हाँ या नहीं।`,
+  wordUnsure: (spoken: string) => `यह शब्द पक्का नहीं: ${spoken}। सही है? हाँ या नहीं।`,
+  resayWord: "स्पेस दबाकर शब्द दोबारा बोलिए।",
+  sayWordAgain: "दोबारा बोलिए।",
   replaced: (word: string) => `बदल दिया: ${word}।`,
   /** She said हाँ to a doubtful word or a read-back line: nothing changes. */
   kept: "ठीक है।",
@@ -131,8 +132,8 @@ export const SAY = {
 
   // Submitting
   submitSummary: (answered: number, blank: number[]) =>
-    `${answeredCount(answered)}${blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : ""}। जमा करने के लिए बोलिए: हाँ जमा करो।`,
-  confirmSubmitAgain: "जमा करने के लिए बोलिए: हाँ जमा करो। नहीं तो बोलिए: नहीं।",
+    `${answeredCount(answered)}${blank.length ? `, प्रश्न ${blank.join(", ")} खाली` : ""}। जमा करूँ? हाँ या नहीं।`,
+  confirmSubmitAgain: "जमा करूँ? हाँ या नहीं।",
   examContinues: "परीक्षा जारी है।",
   submitted: "जमा हो गया। आपके उत्तर शिक्षक के पास हैं।",
   timeUpSubmitted: "समय समाप्त। आपके उत्तर जमा हो गए।",

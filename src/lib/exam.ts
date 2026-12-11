@@ -895,7 +895,7 @@ export class ExamController {
       this.heardUnclear = text;
       this.log("command", `Not understood: “${text}”`);
       beepError();
-      this.say(SAY.notUnderstood);
+      this.say(SAY.notUnderstood(text));
     }
     this.commit();
   }
@@ -1320,7 +1320,7 @@ export class ExamController {
     if (!text) {
       flag.misses++;
       if (flag.misses >= 2) return this.markUnresolved(seg, flag);
-      return this.say(SAY.sayAgainOrSpell);
+      return this.say(SAY.sayWordAgain);
     }
     // A spelled word ("सी एच एल") becomes letters; anything else is used as said.
     const spelled = lettersToWord(text);

@@ -109,6 +109,38 @@ describe("command matching", () => {
   });
 });
 
+describe("added phrasings: मिटाओ, मिटा दो, उत्तर पढ़ो, मदद करो", () => {
+  it("run as commands when said with Enter", () => {
+    for (const [heard, id] of [
+      ["मिटाओ", "delete"],
+      ["मिटा दो", "delete"],
+      ["इसे मिटा दो", "delete"],
+      ["उत्तर पढ़ो", "fullAnswer"],
+      ["मदद करो", "help"],
+    ] as const) {
+      const m = matchCommand(heard);
+      expect([m.id, m.decision], heard).toEqual([id, "run"]);
+    }
+    // "मिटा दो" holds the number word दो: still delete, not a question or line number.
+    expect(matchCommand("मिटा दो").n).toBeUndefined();
+    expect(matchCommand("मत मिटाओ").id).toBeNull();
+  });
+
+  it("do not turn a normal dictated sentence into a command", () => {
+    for (const heard of [
+      "गलत उत्तर को रबड़ से मिटाओ और फिर से लिखो",
+      "शिक्षक ने कहा कि बोर्ड पर लिखी तारीख मिटा दो",
+      "पुराने भेदभाव को समाज से मिटा देना चाहिए",
+      "हर छात्र को पहले पूरा उत्तर पढ़ो फिर लिखो सिखाया जाता है",
+      "प्रश्न को ध्यान से पढ़कर उत्तर लिखना चाहिए",
+      "गरीबों की मदद करो यह गांधी जी का संदेश था",
+      "मुसीबत में दूसरों की मदद करनी चाहिए",
+    ]) {
+      expect(looksLikeCommand(heard), heard).toBeNull();
+    }
+  });
+});
+
 describe("text helpers", () => {
   it("normalises accent swaps for matching only", () => {
     expect(normalizeForMatch("हाँ")).toBe(normalizeForMatch("हां"));

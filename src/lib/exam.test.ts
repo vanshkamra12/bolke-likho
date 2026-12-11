@@ -275,7 +275,7 @@ describe("listening by tapping keys", () => {
   it("'समझ नहीं आया' shows and logs what the recogniser heard", async () => {
     const c = new ExamController(makeState());
     await listen(c, "command", "आज मौसम अच्छा है");
-    expect(spoken().at(-1)).toBe("समझ नहीं आया। मदद के लिए बोलिए: मदद।");
+    expect(spoken().at(-1)).toBe("समझ नहीं आया। सुना: 'आज मौसम अच्छा है'।");
     expect(c.snapshot().heardUnclear).toBe("आज मौसम अच्छा है");
     expect(c.snapshot().state.log.at(-1)?.detail).toBe("Not understood: “आज मौसम अच्छा है”");
     await c.toggle("dictate"); // cleared when she next speaks
@@ -726,7 +726,7 @@ describe("online and offline recognition", () => {
   it("every Sarvam line is read back, since Sarvam gives no confidence", async () => {
     const c = new ExamController(makeState({ engine: "sarvam" }));
     await listen(c, "dictate", "सर्वम का उत्तर");
-    expect(spoken().at(-1)).toBe("पक्का नहीं सुना। आपने कहा: सर्वम का उत्तर। सही है?");
+    expect(spoken().at(-1)).toBe("पक्का नहीं सुना। आपने कहा: सर्वम का उत्तर। सही है? हाँ या नहीं।");
   });
 });
 

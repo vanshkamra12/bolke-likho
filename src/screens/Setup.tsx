@@ -9,11 +9,28 @@ const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या 
 2. 1857 के विद्रोह के दो कारण लिखिए।
 3. GDP से आप क्या समझते हैं?`;
 
-const DEMO_GLOSSARY = `chlorophyll=क्लोरोफिल
-GDP=जीडीपी
+// Subject words only: no answer keywords (chlorophyll would hint question 1).
+const DEMO_GLOSSARY = `GDP=जीडीपी
 photosynthesis=फोटोसिंथेसिस`;
 
 const MAX_MINUTES = 180;
+
+// The teacher's voice-mode choice survives "discard test" and "New test" (which clear the exam).
+const VOICE_MODE_KEY = "bolke-likho:voiceMode:v1";
+function savedVoiceMode(): VoiceMode {
+  try {
+    return localStorage.getItem(VOICE_MODE_KEY) === "screenreader" ? "screenreader" : "self";
+  } catch {
+    return "self";
+  }
+}
+function rememberVoiceMode(m: VoiceMode) {
+  try {
+    localStorage.setItem(VOICE_MODE_KEY, m);
+  } catch {
+    // storage blocked: the choice just isn't remembered
+  }
+}
 
 interface Checks {
   browser: { name: string; supported: boolean };
@@ -31,7 +48,11 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
   const [paper, setPaper] = useState(DEMO_PAPER);
   const [glossary, setGlossary] = useState(DEMO_GLOSSARY);
   const [engine, setEngine] = useState<EngineKind>("webspeech");
-  const [voiceMode, setVoiceMode] = useState<VoiceMode>("self");
+  const [voiceMode, setVoiceModeState] = useState<VoiceMode>(savedVoiceMode);
+  const setVoiceMode = (m: VoiceMode) => {
+    setVoiceModeState(m);
+    rememberVoiceMode(m);
+  };
   const [checks, setChecks] = useState<Checks | null>(null);
   const [micMsg, setMicMsg] = useState("");
   const [micLevel, setMicLevel] = useState<string | undefined>(); // tooltip only
@@ -224,9 +245,7 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
               </div>
               <textarea id="paper" rows={5} value={paper} onChange={(e) => setPaper(e.target.value)} lang="hi" />
               <p className="hint flow-tip">
-                <strong>Write the paper by voice with Wispr Flow.</strong> Click in the box, hold Flow&apos;s key (Fn on a Mac, Ctrl+Win on
-                Windows) and say <span lang="hi">“प्रश्न एक … प्रश्न दो …”</span>: the questions are split for you. In Flow, choose Hindi, and set
-                Auto cleanup to None so your words are typed exactly as you say them.
+                <strong>Write the paper by voice with Wispr Flow</strong>: hold its key and say <span lang="hi">“प्रश्न एक … प्रश्न दो …”</span> (Hindi, Auto cleanup None).
               </p>
             </div>
             <div className="field">
@@ -381,9 +400,9 @@ export default function Setup({ onStart }: { onStart: (c: ExamConfig, baseline?:
                 <Check
                   ok={checks.hindiVoice}
                   label="Hindi voice for reading aloud"
-                  fix="No Hindi voice: the app will stay silent rather than read Hindi in an English voice. Windows: Settings → Time & language → Speech → Add voices → Hindi (India). Mac: System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha. Then quit and reopen Chrome. Or choose Screen-reader mode below with a Hindi screen-reader voice."
+                  fix="No Hindi voice: the app will stay silent rather than read Hindi in an English voice. Windows: Settings → Time & language → Language & region → add Hindi with Text-to-speech ticked and “Set as my Windows display language” unticked. Mac: System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha. Then quit and reopen Chrome. Or choose Screen-reader mode below with a Hindi screen-reader voice."
                 />
-                <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. The free Chrome engine is used. Add SARVAM_API_KEY to .env to enable Sarvam." optional />
+                <Check ok={checks.sarvamKey} label="Sarvam speech key (optional)" fix="Key not set. Optional. Not set up on this laptop; the free Chrome engine is used." optional />
               </div>
             ) : (
               <p className="hint">Checking this browser…</p>
