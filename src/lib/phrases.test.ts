@@ -38,6 +38,13 @@ describe("spoken phrases", () => {
     expect(SAY.greet("सीमा")).toMatch(/स्पेस.*एंटर/);
   });
 
+  it("greets with the keys; how a command ends is in HELP, not the greeting", () => {
+    expect(SAY.greet("सीमा")).toBe(
+      "नमस्ते सीमा। उत्तर बोलने के लिए स्पेस दबाइए, बीप के बाद बोलिए, और रुकने के लिए दोबारा स्पेस दबाइए। आदेश के लिए एंटर दबाकर बोलिए। शुरू करने के लिए एंटर दबाकर बोलिए: परीक्षा शुरू करो।",
+    );
+    expect(HELP_TEXT).toContain("आदेश के लिए एंटर दबाकर बोलिए। बोलना रुकते ही आदेश अपने आप पूरा हो जाता है।");
+  });
+
   it("uses है for one question and हैं for more", () => {
     expect(SAY.noSuchQuestion(4, 1)).toBe("प्रश्न 4 नहीं है। कुल 1 प्रश्न है।");
     expect(SAY.noSuchQuestion(4, 3)).toBe("प्रश्न 4 नहीं है। कुल 3 प्रश्न हैं।");
