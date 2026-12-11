@@ -9,7 +9,7 @@
   --muted: #57534e; /* helper text: 7.6:1 on cards, 7.0:1 on the page */
   --line: #e3e1da; /* card borders and separators */
   --line-strong: #858178; /* button and key borders: 3.9:1 on white */
-  --input-line: #cfccc4;
+  --input-line: #858178; /* input borders: 3.9:1 on white (WCAG 1.4.11 asks 3:1) */
   --accent: #0f6b73; /* teal: 6.2:1 on cards, 5.7:1 on the page, 5.4:1 on its tint */
   --accent-hover: #0b5960;
   --accent-soft: #e8f1f1;
