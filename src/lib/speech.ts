@@ -498,6 +498,8 @@ export class SarvamEngine implements Engine {
         headers: {
           "Content-Type": audio.type || "audio/webm",
           "X-Keyterms": encodeURIComponent(JSON.stringify(this.keyterms.slice(0, 50))),
+          // Word for word: never Sarvam's normalised or translated text in an exam script.
+          "X-Sarvam-Mode": "verbatim",
         },
         body: audio,
       });

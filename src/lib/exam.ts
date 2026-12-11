@@ -1217,8 +1217,10 @@ export class ExamController {
     const words = applySpokenPunctuation(text);
     const seg = await this.addSegment(words, audio, confidence, false);
     this.say(SAY.written(seg.q));
-    // Sarvam reports no confidence at all, so each of its lines is read back.
-    if (this.state.config.engine === "sarvam" || (confidence > 0 && confidence < LOW_CONFIDENCE)) {
+    // Only a low reported confidence is read back. Sarvam reports none (0), so its lines
+    // are not: on a measured ~3-5% word error rate that would slow every answer; she
+    // can still ask for any line ("आखिरी लाइन सुनाओ").
+    if (confidence > 0 && confidence < LOW_CONFIDENCE) {
       this.pending = { kind: "lowConfidence", segId: seg.id };
       return this.say(SAY.unsureHeard(wordsToText(words)));
     }

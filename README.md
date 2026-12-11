@@ -126,7 +126,7 @@ Node server (server/server.mjs, no dependencies)
 
 ## Optional: Sarvam speech engine
 
-Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `verbatim` mode, word for word, with the teacher's key terms sent as `keyterms`; Sarvam gives no confidence, so every Sarvam line is read back for her to confirm). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so with this engine each dictation ends by itself after 28 seconds (her words are kept). We have not yet tried it with a live key.
+Copy `.env.example` to `.env`, set `SARVAM_API_KEY` and run `docker compose up --build` again. The setup screen then offers **Sarvam saaras** (model `saaras:v4` in `verbatim` mode, word for word, with the teacher's key terms sent as `keyterms`; Sarvam gives no confidence, so the app just says "लिख लिया" after each line, and she can ask to hear any line, e.g. "आखिरी लाइन सुनाओ"). The key stays on the server and never reaches the browser. Sarvam's REST endpoint is meant for clips under about 30 seconds, so with this engine each dictation ends by itself after 28 seconds (her words are kept). We have not yet tried it with a live key.
 
 ## Tests
 

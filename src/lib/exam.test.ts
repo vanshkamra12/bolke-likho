@@ -723,10 +723,14 @@ describe("online and offline recognition", () => {
     expect(c.snapshot().state.log.at(-1)?.detail).toMatch(/still no text from its audio/);
   });
 
-  it("every Sarvam line is read back, since Sarvam gives no confidence", async () => {
+  it("a Sarvam line is not read back (no confidence is not low confidence); she can still ask for it", async () => {
     const c = new ExamController(makeState({ engine: "sarvam" }));
     await listen(c, "dictate", "सर्वम का उत्तर");
-    expect(spoken().at(-1)).toBe("पक्का नहीं सुना। आपने कहा: सर्वम का उत्तर। सही है? हाँ या नहीं।");
+    expect(spoken().at(-1)).toBe("प्रश्न 1 में लिख लिया।");
+    expect(spoken().join(" ")).not.toContain("पक्का नहीं सुना");
+    expect(c.snapshot().waitingFor).toBeNull();
+    await listen(c, "command", "आखिरी लाइन सुनाओ");
+    expect(spoken().at(-1)).toContain("सर्वम का उत्तर");
   });
 });
 

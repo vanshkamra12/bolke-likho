@@ -5,9 +5,9 @@
 //   GET  /api/config  -> { sarvam: boolean, model }  (is SARVAM_API_KEY set?)
 //   POST /api/stt     -> forwards one audio clip to Sarvam speech-to-text
 //                        (503 "key not set" when SARVAM_API_KEY is missing).
-//                        Optional X-Sarvam-Mode header (verbatim|codemix|transcribe)
-//                        overrides SARVAM_MODE for that clip: the accuracy bench
-//                        sends "verbatim"; the exam sends none.
+//                        Always model saaras:v4. Mode is verbatim unless the
+//                        X-Sarvam-Mode header (verbatim|codemix|transcribe) asks
+//                        otherwise; the exam and the accuracy bench both send "verbatim".
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -16,9 +16,10 @@ import { fileURLToPath } from "node:url";
 
 const PORT = Number(process.env.PORT) || 3000;
 const SARVAM_API_KEY = (process.env.SARVAM_API_KEY || "").trim();
-const SARVAM_MODEL = process.env.SARVAM_MODEL || "saaras:v4";
-// verbatim: word for word, no normalisation; right for an exam script.
-const SARVAM_MODE = process.env.SARVAM_MODE || "verbatim";
+// Fixed, whatever .env says: the exam script must be word for word (verbatim, no
+// normalisation), and saaras:v4 is the model the accuracy pilot measured.
+const SARVAM_MODEL = "saaras:v4";
+const SARVAM_MODE = "verbatim";
 const SARVAM_MODES = new Set(["verbatim", "codemix", "transcribe"]);
 const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // one hold is a few hundred KB; this is generous
@@ -194,7 +195,10 @@ const server = createServer(async (req, res) => {
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`BolKe Likho running on http://localhost:${PORT}`);
-  console.log(`Sarvam speech engine: ${SARVAM_API_KEY ? "enabled" : "key not set (Chrome built-in engine will be used)"}`);
+  console.log(`Sarvam speech engine: ${SARVAM_API_KEY ? `enabled (${SARVAM_MODEL}, ${SARVAM_MODE})` : "key not set (Chrome built-in engine will be used)"}`);
+  for (const name of ["SARVAM_MODEL", "SARVAM_MODE"]) {
+    if (process.env[name]) console.log(`${name} is ignored: Sarvam always runs as ${SARVAM_MODEL} ${SARVAM_MODE}.`);
+  }
 });
 
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => server.close(() => process.exit(0)));
