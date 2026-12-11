@@ -266,6 +266,16 @@ def main():
                 selector,
             )
 
+        def meter_state():
+            return page.evaluate("""() => { const m = document.querySelector('.dictation-meter:not(.writing)');
+                return m && { hidden: m.getAttribute('aria-hidden'), text: m.textContent, max: window.__meterMax || 0 }; }""")
+
+        def watch_meter():
+            # The bar's widest point during this hold (its width is set every frame).
+            page.evaluate("""() => { window.__meterMax = 0; clearInterval(window.__meterTimer);
+                window.__meterTimer = setInterval(() => { const f = document.querySelector('.dm-fill');
+                if (f) window.__meterMax = Math.max(window.__meterMax, parseFloat(f.style.width) || 0); }, 30); }""")
+
         def command(text, expect):
             reset_spoken()
             give_command(text)
@@ -483,6 +493,35 @@ def main():
         command("मत हटाओ", "समझ नहीं आया")
         check("'मत हटाओ' deletes nothing", page.inner_text(".answer") == before)
 
+        # The dictation meter (display only, aria-hidden): a live level bar and
+        # "सुन रहा हूँ… m:ss" from Space to Space.
+        reset_spoken()
+        check("meter: not shown before dictating", page.locator(".dictation-meter").count() == 0)
+        say_next("मीटर के साथ बोला वाक्य")
+        watch_meter()
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        first = meter_state()
+        time.sleep(2.3)
+        later = meter_state()
+        check("meter: starts on Space at 0:00, aria-hidden", first and "सुन रहा हूँ… 0:0" in first["text"] and first["hidden"] == "true", first)
+        check("meter: the timer runs (0:02 after 2 s)", later and "0:02" in later["text"], later)
+        check("meter: the level bar moves with the microphone", later and later["max"] > 1, later)
+        page.keyboard.press(" ")
+        check("meter: Space stops it and the answer is written", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        check("meter: gone after Space, no 'लिख रहा हूँ' with Chrome", page.locator(".dictation-meter").count() == 0)
+        command("इसे हटाओ", "हटा दिया: मीटर के साथ")
+        # A hold that ends in a recognition error: the meter stops with it.
+        page.evaluate("window.__speechError = 'other'")
+        reset_spoken()
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        time.sleep(1.0)
+        page.keyboard.press(" ")
+        check("meter: an error hold gives the error message", wait_spoken("आवाज़ पहचानने में दिक्कत हुई"), spoken())
+        check("meter: gone after the error", page.locator(".dictation-meter").count() == 0)
+        page.evaluate("window.__speechError = null")
+
         # Focus lost while she dictates (Alt+Tab, a popup): listening must end and what
         # she said must be kept, not left listening forever.
         reset_spoken()
@@ -526,6 +565,7 @@ def main():
         check("dictation limit: mic closes by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
         check("dictation limit: words kept", "बहुत देर तक बोला" in page.inner_text(".answer"))
         check("dictation limit: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
+        check("dictation limit: the meter stops too", page.locator(".dictation-meter").count() == 0)
         # A command with nothing said ends by itself too (8 s; shortened here).
         reset_spoken()
         page.keyboard.press("Enter")
@@ -1464,6 +1504,58 @@ def main():
         check("Setup: back to Chrome -> Sarvam note and Sarvam result cleared",
               page.locator(".sarvam-offline").count() == 0 and "Heard" not in page.inner_text(".speech-msg")
               and "Server not reachable" not in page.inner_text(".speech-msg"), page.inner_text(".speech-msg"))
+
+        print("Exam with Sarvam: meter while dictating, 'लिख रहा हूँ…' until the text (server answers held and faked)")
+        held = []
+        page.unroute("**/api/stt")
+        page.route("**/api/stt", lambda route: held.append(route))
+
+        def answer_held(status, body, timeout=8.0):
+            end = time.time() + timeout
+            while not held and time.time() < end:
+                page.wait_for_timeout(50)
+            if not held:
+                return False
+            held.pop(0).fulfill(status=status, content_type="application/json", body=json.dumps(body, ensure_ascii=False))
+            return True
+
+        page.select_option("label.engine select", "sarvam")
+        page.click("text=Start exam")
+        page.wait_for_selector(".exam-app")
+        wait_spoken("परीक्षा शुरू करो")
+        reset_spoken()
+        page.keyboard.press("Enter")
+        time.sleep(1.5)
+        page.keyboard.press("Enter")
+        check("Sarvam exam: no meter for a command", page.locator(".dictation-meter").count() == 0)
+        answer_held(200, {"transcript": "परीक्षा शुरू करो", "model": "saaras:v4", "mode": "verbatim"})
+        page.wait_for_selector(".question", timeout=8000)
+        reset_spoken()
+        watch_meter()
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        time.sleep(2.2)
+        m = meter_state()
+        check("Sarvam exam: meter and timer while dictating", m and "सुन रहा हूँ… 0:02" in m["text"] and m["max"] > 1, m)
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter.writing", timeout=3000)
+        w = page.evaluate("() => { const e = document.querySelector('.dictation-meter.writing'); return [e.textContent, e.getAttribute('aria-hidden')] }")
+        check("Sarvam exam: Space stops the meter; 'लिख रहा हूँ…' (aria-hidden) while Sarvam writes",
+              w == ["लिख रहा हूँ…", "true"] and page.locator(".dictation-meter:not(.writing)").count() == 0, w)
+        answer_held(200, {"transcript": "सर्वम ने यह उत्तर लिखा", "model": "saaras:v4", "mode": "verbatim"})
+        check("Sarvam exam: the text arrives", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
+        check("Sarvam exam: 'लिख रहा हूँ…' gone once the text is there",
+              page.locator(".dictation-meter").count() == 0 and "सर्वम ने यह उत्तर लिखा" in page.inner_text(".answer"), page.inner_text(".answer"))
+        reset_spoken()
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        time.sleep(2.0)
+        page.keyboard.press(" ")
+        page.wait_for_selector(".dictation-meter.writing", timeout=3000)
+        answer_held(502, {"error": "sarvam unreachable", "detail": "fetch failed"})
+        check("Sarvam exam: on failure, the existing message (audio kept)", wait_spoken("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।"), spoken())
+        check("Sarvam exam: 'लिख रहा हूँ…' gone after the failure",
+              page.locator(".dictation-meter").count() == 0 and "[ऑडियो 1]" in page.inner_text(".answer"), page.inner_text(".answer"))
         page.unroute("**/api/config")
         page.unroute("**/api/stt")
         check("no JavaScript errors", not errors, "; ".join(errors))

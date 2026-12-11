@@ -157,7 +157,8 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing, archive } = snap;
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing, transcribing, archive } =
+    snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
   const mm = String(Math.floor(remainingSec / 60)).padStart(2, "0");
@@ -248,6 +249,15 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             </div>
           )}
         </div>
+        {/* Low-vision mirror only: screen-reader users already hear the beeps and replies. */}
+        {listening === "dictate" && <DictationMeter level={() => ctrlRef.current?.micLevel() ?? 0} />}
+        {transcribing && !listening && (
+          <div className="dictation-meter writing" aria-hidden>
+            <span className="dm-text" lang="hi">
+              लिख रहा हूँ…
+            </span>
+          </div>
+        )}
 
         {q && state.status !== "ready" && (
           <section className="question" lang="hi">
@@ -351,6 +361,41 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </button>
         )}
       </footer>
+    </div>
+  );
+}
+
+/** While she dictates: a live sound-level bar and "सुन रहा हूँ… m:ss". */
+function DictationMeter({ level }: { level: () => number }) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const t0 = Date.now();
+    let shown = 0;
+    let raf = 0;
+    const draw = () => {
+      // Speech is roughly 0.01-0.3 RMS: a square root spreads that over the bar. It
+      // jumps up at once and falls back gently, so it is easy to follow.
+      const v = Math.min(1, Math.sqrt(Math.max(0, level())) * 2);
+      shown = v > shown ? v : shown * 0.88 + v * 0.12;
+      if (barRef.current) barRef.current.style.width = `${(shown * 100).toFixed(1)}%`;
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    const timer = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 250);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearInterval(timer);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="dictation-meter" aria-hidden>
+      <span className="dm-text" lang="hi">
+        सुन रहा हूँ… <span className="dm-time">{`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`}</span>
+      </span>
+      <div className="dm-track">
+        <div className="dm-fill" ref={barRef} />
+      </div>
     </div>
   );
 }

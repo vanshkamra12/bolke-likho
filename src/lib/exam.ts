@@ -92,6 +92,8 @@ export interface Snapshot {
   connection: Connection;
   /** Self-voicing with no Hindi voice: the app is silent; warn the teacher. */
   voiceMissing: boolean;
+  /** Sarvam: her dictation has ended and its text has not come back yet ("लिख रहा हूँ…"). Display only. */
+  transcribing: boolean;
   /** After submit: the result file in the laptop's results archive (count: results now kept). */
   archive: { status: "saving" } | { status: "saved"; count: number } | { status: "failed" } | null;
 }
@@ -195,6 +197,8 @@ export class ExamController {
   private deferred: { text: string; rate?: number }[] = [];
   /** True while a finished hold is being recognised and handled. */
   private busy = false;
+  /** Sarvam is writing a finished dictation (for the screen only). */
+  private transcribing = false;
   /** A key pressed while `busy`; it starts as soon as the previous listen is done. */
   private queuedHold: ListenKind | null = null;
   private interim = "";
@@ -264,6 +268,7 @@ export class ExamController {
       heardUnclear: this.heardUnclear,
       connection: this.connection(),
       voiceMissing: this.voiceMissing,
+      transcribing: this.transcribing,
       archive: this.archive,
     };
   }
@@ -772,6 +777,7 @@ export class ExamController {
     const heldMs = Date.now() - this.listeningSince;
     this.listening = null;
     this.busy = true;
+    this.transcribing = kind === "dictate" && this.state.config.engine === "sarvam";
     this.emit();
     tickStop();
     try {
@@ -779,6 +785,10 @@ export class ExamController {
       this.lineEngine = this.engineLabel(this.chrome?.mode, false);
       this.textMode = this.chrome?.mode;
       let heard = await this.recognise(audio);
+      if (this.transcribing) {
+        this.transcribing = false;
+        this.emit();
+      }
       this.textOffline = this.netAtListenStart !== "online" && this.net !== "online";
       this.interim = "";
       this.flushDeferred(); // the mic is fully closed now
@@ -799,6 +809,7 @@ export class ExamController {
       }
     } finally {
       this.busy = false;
+      this.transcribing = false;
       this.interim = "";
       this.flushDeferred();
       if (this.pendingMode) {
@@ -811,6 +822,11 @@ export class ExamController {
       if (!this.listening && !this.busy && this.localCheckPending) void this.recheckLocal();
       if (!this.listening && !this.busy) void this.writeLate();
     }
+  }
+
+  /** The microphone level right now (0..1), for the on-screen meter. Display only. */
+  micLevel(): number {
+    return this.recorder.level();
   }
 
   /** End whatever listen is active, e.g. when the window loses focus. Her words are kept. */

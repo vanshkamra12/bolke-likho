@@ -734,6 +734,66 @@ describe("online and offline recognition", () => {
   });
 });
 
+describe("screen: 'लिख रहा हूँ…' while Sarvam writes (display only)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const holdStop = () => {
+    let release!: (h: { text: string; confidence: number; error?: string }) => void;
+    engine().stop.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    return { release: (h: { text: string; confidence: number; error?: string }) => release(h) };
+  };
+
+  it("Sarvam: on from the end of her dictation until the text arrives, or until it fails", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(c.snapshot().transcribing).toBe(false); // still listening
+    let gate = holdStop();
+    const ended = c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.snapshot().transcribing).toBe(true);
+    gate.release({ text: "सर्वम ने लिखा", confidence: 0 });
+    await ended;
+    expect(c.snapshot().transcribing).toBe(false);
+    expect(lines(c)).toEqual(["सर्वम ने लिखा"]);
+
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1500);
+    gate = holdStop();
+    const failed = c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.snapshot().transcribing).toBe(true);
+    gate.release({ text: "", confidence: 0, error: "other" });
+    await failed;
+    expect(c.snapshot().transcribing).toBe(false);
+  });
+
+  it("never for a command, and never with Chrome", async () => {
+    const s = new ExamController(makeState({ engine: "sarvam" }));
+    await s.toggle("command");
+    await vi.advanceTimersByTimeAsync(500);
+    let gate = holdStop();
+    const cmd = s.toggle("command");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.snapshot().transcribing).toBe(false);
+    gate.release({ text: "", confidence: 0 });
+    await cmd;
+    const w = new ExamController(makeState());
+    await w.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(1500);
+    gate = holdStop();
+    const dict = w.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.snapshot().transcribing).toBe(false);
+    gate.release({ text: "क्रोम", confidence: 0.9 });
+    await dict;
+  });
+});
+
 describe("cloud mode (no on-device Hindi): a session that returns nothing", () => {
   beforeEach(() => {
     vi.useFakeTimers();

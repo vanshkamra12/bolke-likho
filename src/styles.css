@@ -282,6 +282,13 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   @keyframes pulse { 50% { opacity: 0.35; } }
 }
 
+/* While she dictates: a big live level bar and a running time; "लिख रहा हूँ…" while Sarvam writes. */
+.dictation-meter { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.dm-text { font-size: 36px; font-weight: 700; color: #fff; white-space: nowrap; }
+.dm-time { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.dm-track { flex: 1 1 320px; height: 44px; background: #000; border: 3px solid #f2f2f2; border-radius: var(--radius); overflow: hidden; }
+.dm-fill { width: 0; height: 100%; background: var(--dictate); }
+
 /* The question card: solid yellow, black text. */
 .question { background: var(--yellow); color: #000; border-radius: 12px; box-shadow: none; padding: 18px 28px 24px; }
 .qnum { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 22px; font-weight: 600; color: #000; margin-bottom: 8px; }
