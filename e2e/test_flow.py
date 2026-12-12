@@ -16,7 +16,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -1499,9 +1499,9 @@ def main():
         check("Setup: the Sarvam speech test button is enabled", page.is_enabled("text=Speech test"))
         msg = sarvam_test({"status": 200, "body": {"transcript": "नमस्ते यह सर्वम परीक्षण है", "model": "saaras:v4", "mode": "verbatim"}})
         check("Sarvam speech test shows what Sarvam heard", msg == "Heard: “नमस्ते यह सर्वम परीक्षण है”", msg)
-        check("Sarvam speech test: one /api/stt request, verbatim, with the key terms and a 5 s clip",
-              len(stt_calls) == 1 and stt_calls[0]["mode"] == "verbatim" and "जीडीपी" in unquote(stt_calls[0]["kt"] or "")
-              and len(stt_calls[0]["body"]) > 2000, [(c["mode"], len(c["body"])) for c in stt_calls])
+        check("Sarvam speech test: one /api/stt request, verbatim, no key terms (like the exam), a 5 s clip",
+              len(stt_calls) == 1 and stt_calls[0]["mode"] == "verbatim" and stt_calls[0]["kt"] is None
+              and len(stt_calls[0]["body"]) > 2000, [(c["mode"], c["kt"], len(c["body"])) for c in stt_calls])
         msg = sarvam_test({"status": 502, "body": {"error": "sarvam error", "status": 403, "detail": {"message": "invalid key"}}})
         check("Sarvam speech test: key rejected is named", "rejected the API key" in msg and "403" in msg, msg)
         msg = sarvam_test({"status": 502, "body": {"error": "sarvam unreachable", "detail": "fetch failed"}})
@@ -1519,7 +1519,8 @@ def main():
         print("Exam with Sarvam: meter while dictating, 'लिख रहा हूँ…' until the text (server answers held and faked)")
         held = []
         page.unroute("**/api/stt")
-        page.route("**/api/stt", lambda route: held.append(route))
+        exam_stt_headers = []
+        page.route("**/api/stt", lambda route: (exam_stt_headers.append(route.request.headers), held.append(route)))
 
         def answer_held(status, body, timeout=8.0):
             end = time.time() + timeout
@@ -1567,6 +1568,10 @@ def main():
         check("Sarvam exam: on failure, the existing message (audio kept)", wait_spoken("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।"), spoken())
         check("Sarvam exam: 'लिख रहा हूँ…' gone after the failure",
               page.locator(".dictation-meter").count() == 0 and "[ऑडियो 1]" in page.inner_text(".answer"), page.inner_text(".answer"))
+        check("Sarvam exam: no request carries key terms (the paper has a glossary); all verbatim",
+              len(exam_stt_headers) == 3 and all("x-keyterms" not in h and h.get("x-sarvam-mode") == "verbatim" for h in exam_stt_headers)
+              and page.evaluate("JSON.parse(localStorage.getItem('bolke-likho:state:v1')).config.glossary.length") > 0,
+              [sorted(k for k in h if k.startswith("x-")) for h in exam_stt_headers])
         page.unroute("**/api/config")
         page.unroute("**/api/stt")
         check("no JavaScript errors", not errors, "; ".join(errors))

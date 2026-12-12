@@ -222,9 +222,9 @@ export class ExamController {
   constructor(state: ExamState, opts: { resumed?: boolean; noiseBaseline?: number } = {}) {
     this.state = state;
     if (opts.noiseBaseline) this.noiseBaseline = opts.noiseBaseline;
-    const keyterms = state.config.glossary.flatMap((g) => [g.english, g.hindi]);
+    // No key terms sent to Sarvam (see sarvamTranscribe): the glossary is used only to ask her.
     if (state.config.engine === "sarvam") {
-      this.engine = new SarvamEngine(keyterms);
+      this.engine = new SarvamEngine();
     } else {
       const ws = new ChromeEngine();
       this.chrome = ws;

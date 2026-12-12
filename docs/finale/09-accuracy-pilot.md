@@ -23,6 +23,10 @@ These are word error rate (WER) and character error rate (CER). Each rate is the
 
 No clip returned an engine error. Chrome on-device and Chrome default mode gave the same text for 49 of the 50 clips.
 
+## Finding: the exam does not send key terms
+
+Key-term biasing can insert a listed word for unclear speech. With key terms sent, Sarvam wrote "फोटोसिंथेसिस" for random speech in which nobody said that word. This was seen outside the 50 pilot clips; the word does not appear in the CSV. In an answer script, a subject word the student never said is worse than a misheard word. So the exam never sends key terms to Sarvam, and neither does the setup speech test. Key terms are used only for the existing "did you mean…?" check, which always asks the student. The bench keeps its labelled "key terms on" row, so the lower error rate in that row above is not what the exam gets: the exam runs as "key terms off".
+
 ## Method
 
 - **Same audio for every engine.** Each sentence was recorded once and saved on the bench. Every engine then received exactly that saved clip: Chrome by replaying it into a fresh recogniser, Sarvam as the same audio file. Nobody spoke a sentence twice for different engines.

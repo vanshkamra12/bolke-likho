@@ -493,15 +493,19 @@ export type SarvamFailure = "no-internet" | "server" | "key-rejected" | "no-key"
 
 export type SarvamResult = { ok: true; text: string } | { ok: false; why: SarvamFailure; status?: number };
 
-/** One clip through the server's /api/stt (saaras:v4 verbatim): the exam and the setup test share it. */
-export async function sarvamTranscribe(audio: Blob, keyterms: string[]): Promise<SarvamResult> {
+/**
+ * One clip through the server's /api/stt (saaras:v4 verbatim): the exam and the setup
+ * test share it. Never with key terms: biasing made Sarvam write a listed word
+ * ("फोटोसिंथेसिस") for unclear speech she never said. Key terms only drive the
+ * "did you mean…?" question, which always asks her. (The bench sends its own.)
+ */
+export async function sarvamTranscribe(audio: Blob): Promise<SarvamResult> {
   let res: Response;
   try {
     res = await fetch("/api/stt", {
       method: "POST",
       headers: {
         "Content-Type": audio.type || "audio/webm",
-        "X-Keyterms": encodeURIComponent(JSON.stringify(keyterms.slice(0, 50))),
         // Word for word: never Sarvam's normalised or translated text in an exam script.
         "X-Sarvam-Mode": "verbatim",
       },
@@ -530,14 +534,13 @@ export async function sarvamTranscribe(audio: Blob, keyterms: string[]): Promise
 
 export class SarvamEngine implements Engine {
   readonly name = "Sarvam saaras (server)";
-  constructor(private keyterms: string[]) {}
 
   /** The shared Recorder captures the audio; this engine only sends it on stop. */
   async start(): Promise<void> {}
 
   async stop(audio: Blob | null): Promise<Heard> {
     if (!audio || audio.size < MIN_CLIP_BYTES) return { text: "", confidence: 0, error: "no-speech" };
-    const r = await sarvamTranscribe(audio, this.keyterms);
+    const r = await sarvamTranscribe(audio);
     if (r.ok) return { text: r.text, confidence: 0 };
     // As before: only "no key on the server" (503) is "other"; every other failure is
     // treated as the internet gone, so her audio is kept.

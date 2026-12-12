@@ -187,7 +187,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
     }
   };
 
-  // The same check with Sarvam: 5 s recorded, sent through the exam's own /api/stt request.
+  // The same check with Sarvam: 5 s recorded, sent through the exam's own /api/stt request (no key terms, like the exam).
   const sarvamSpeechTest = async () => {
     unlockAudio();
     setSpeechBusy(true);
@@ -214,8 +214,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
     rec.close(); // release the mic; the exam opens its own
     if (speechTestRef.current !== test) return;
     setSpeechMsg("Sending to Sarvam…");
-    const keyterms = parseGlossary(glossary).flatMap((g) => [g.english, g.hindi]);
-    const result: SarvamResult = clip && clip.size >= MIN_CLIP_BYTES ? await sarvamTranscribe(clip, keyterms) : { ok: true, text: "" };
+    const result: SarvamResult = clip && clip.size >= MIN_CLIP_BYTES ? await sarvamTranscribe(clip) : { ok: true, text: "" };
     if (speechTestRef.current !== test) return;
     speechTestRef.current = null;
     setSpeechBusy(false);
