@@ -520,7 +520,7 @@ export async function sarvamTranscribe(audio: Blob): Promise<SarvamResult> {
       const data = await res.json();
       return { ok: true, text: String(data.transcript ?? "").trim() };
     } catch {
-      return { ok: false, why: "server" };
+      return { ok: false, why: "server", status: res.status }; // it answered, but not with a transcript
     }
   }
   const data = await res.json().catch(() => ({}) as Record<string, unknown>);
@@ -545,10 +545,12 @@ export class SarvamEngine implements Engine {
     if (!audio || audio.size < MIN_CLIP_BYTES) return { text: "", confidence: 0, error: "no-speech" };
     const r = await sarvamTranscribe(audio);
     if (r.ok) return { text: r.text, confidence: 0 };
-    // Key, rate-limit and Sarvam server errors are a service problem, not "इंटरनेट गया";
-    // no internet or no answer from this server is "network". Her audio is kept either way.
-    const service = r.why === "key-rejected" || r.why === "no-key" || r.why === "sarvam-error";
-    return { text: "", confidence: 0, error: service ? "service" : "network" };
+    // "इंटरनेट गया" only when the internet is really gone. Key, rate-limit and Sarvam
+    // errors, and this server's own refusals (400, 403), are a service problem; so is
+    // this server not answering while the internet works. Her audio is kept either way.
+    if (r.why === "no-internet") return { text: "", confidence: 0, error: "network" };
+    if (r.why === "server" && r.status === undefined && !(await internetReachable())) return { text: "", confidence: 0, error: "network" };
+    return { text: "", confidence: 0, error: "service" };
   }
 
   abort() {}

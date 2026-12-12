@@ -1737,6 +1737,25 @@ def main():
               len(exam_stt_headers) == 4 and all("x-keyterms" not in h and h.get("x-sarvam-mode") == "verbatim" for h in exam_stt_headers)
               and page.evaluate("JSON.parse(localStorage.getItem('bolke-likho:state:v1')).config.glossary.length") > 0,
               [sorted(k for k in h if k.startswith("x-")) for h in exam_stt_headers])
+        # This server refusing the clip (403), or not answering while the internet works,
+        # is the service line too, never "इंटरनेट गया".
+        for n, how in ((3, "403"), (4, "abort")):
+            reset_spoken()
+            page.keyboard.press(" ")
+            page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
+            time.sleep(2.0)
+            page.keyboard.press(" ")
+            if how == "403":
+                answer_held(403, {"error": "forbidden"})
+            else:
+                end = time.time() + 8
+                while not held and time.time() < end:
+                    page.wait_for_timeout(50)
+                held.pop(0).abort()
+            check(f"Sarvam exam: {'this server answering 403' if how == '403' else 'this server not answering (internet up)'} "
+                  "says 'सर्वम सेवा में दिक्कत है', keeps the audio, not 'इंटरनेट गया'",
+                  wait_spoken("सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।") and "इंटरनेट" not in spoken()
+                  and f"[ऑडियो {n}]" in page.inner_text(".answer"), [spoken(), page.inner_text(".answer")])
         page.unroute("**/api/config")
         page.unroute("**/api/stt")
         check("no JavaScript errors", not errors, "; ".join(errors))

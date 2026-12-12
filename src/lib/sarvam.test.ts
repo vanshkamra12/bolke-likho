@@ -37,7 +37,7 @@ describe("Sarvam engine", () => {
     expect(await sarvamTranscribe(clip())).toEqual({ ok: false, why: "server" });
   });
 
-  it("the exam engine: key, rate-limit and Sarvam 5xx errors are 'service'; no internet or no server is 'network'", async () => {
+  it("the exam engine: key, rate-limit, Sarvam 5xx and this server's 400/403 are 'service'; no internet is 'network'", async () => {
     const eng = new SarvamEngine();
     const service: [number, unknown][] = [
       [503, { error: "key not set" }],
@@ -47,6 +47,8 @@ describe("Sarvam engine", () => {
       [502, { error: "sarvam error", status: 500 }],
       [502, { error: "sarvam error", status: 503 }],
       [429, { error: "rate limited" }], // this server's own limit
+      [400, { error: "audio too short" }], // this server refused the request
+      [403, { error: "forbidden" }],
     ];
     for (const [status, body] of service) {
       vi.stubGlobal("fetch", answer(status, body));
@@ -54,7 +56,14 @@ describe("Sarvam engine", () => {
     }
     vi.stubGlobal("fetch", answer(502, { error: "sarvam unreachable" }));
     expect((await eng.stop(clip())).error).toBe("network");
+  });
+
+  it("this server not answering: 'service' while the internet works, 'network' when it does not", async () => {
+    const eng = new SarvamEngine();
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    vi.stubGlobal("__bolkeProbe", async () => {}); // the internet answers
+    expect((await eng.stop(clip())).error).toBe("service");
+    vi.stubGlobal("__bolkeProbe", async () => Promise.reject(new Error("offline")));
     expect((await eng.stop(clip())).error).toBe("network");
   });
 });
