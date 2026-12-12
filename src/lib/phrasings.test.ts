@@ -1,4 +1,4 @@
-// ~80 natural ways a student may say a command (Hindi, Hinglish, English, as Chrome
+// ~110 natural ways a student may say a command (Hindi, Hinglish, English, as Chrome
 // or Sarvam might write them). Each must run the right command, or be safely "not
 // understood" (asked about or ignored, never run). Zero wrong actions; negations never
 // delete or submit.
@@ -19,6 +19,8 @@ const RUNS: Case[] = [
   ["नेक्स्ट", "next"],
   ["नेक्स्ट क्वेश्चन", "next"],
   ["आगे वाला प्रश्न", "next"],
+  ["अगला प्रश्न पढ़ो", "next"],
+  ["अगला सवाल पढ़ो", "next"],
   ["पिछला प्रश्न", "prev"],
   ["पिछले प्रश्न पर जाओ", "prev"],
   ["पिछले सवाल पर जाओ", "prev"],
@@ -28,6 +30,8 @@ const RUNS: Case[] = [
   ["previous question", "prev"],
   ["go back", "prev"],
   ["पीछे वाला सवाल", "prev"],
+  ["पिछला प्रश्न पढ़ो", "prev"],
+  ["पिछला सवाल पढ़ो", "prev"],
   // questions
   ["प्रश्न दो पढ़ो", "readQuestion", 2],
   ["प्रश्न 3", "readQuestion", 3],
@@ -79,6 +83,8 @@ const RUNS: Case[] = [
   ["दोबारा", "repeat"],
   ["repeat", "repeat"],
   ["फिर से बोलो", "repeat"],
+  ["दोबारा बोलो", "repeat"],
+  ["फिर से बोलिए", "repeat"],
   ["मदद", "help"],
   ["help", "help"],
   ["हेल्प", "help"],
@@ -112,6 +118,12 @@ const NOT_COMMANDS: string[] = [
   "hello",
 ];
 
+/**
+ * "प्रश्न 2 हटाओ": no command deletes a question. Never run; always asked ("क्या आप लाइन 2
+ * हटाना चाहती हैं?"), and a long sentence that holds both words is not even asked about.
+ */
+const ASKS: string[] = ["प्रश्न 2 हटाओ", "प्रश्न दो हटाओ", "सवाल 3 हटाओ", "प्रश्न 2 हटा दो", "question 2 delete", "प्रश्न 1 मिटाओ", "प्रश्न हटाओ"];
+
 /** Negations: never delete or submit, not even as a question. */
 const NEGATIONS: string[] = ["मत हटाओ", "इसे मत हटाओ", "हटाओ मत", "लाइन 2 मत हटाओ", "आखिरी लाइन मत हटाओ", "don't delete", "जमा मत करो", "do not submit"];
 
@@ -132,6 +144,16 @@ describe("natural command phrasings", () => {
     expect(m.decision !== "run" || m.id === "no").toBe(true);
   });
 
+  it.each(ASKS)("%s is asked about, never run", (phrase) => {
+    const m = matchCommand(phrase);
+    expect(m.decision).toBe("confirm");
+    expect(m.ask).toMatch(/^क्या आप लाइन( \d+)? हटाना चाहती हैं\? हाँ या नहीं।$/);
+  });
+
+  it("a sentence of her answer holding प्रश्न and हटा is not taken for 'प्रश्न N हटाओ'", () => {
+    expect(matchCommand("इस प्रश्न में हमें गलत शब्द हटा कर लिखना है").ask).toBeUndefined();
+  });
+
   it.each(NEGATIONS)("%s never deletes or submits", (phrase) => {
     const m = matchCommand(phrase);
     expect(["delete", "deleteLine", "submit"]).not.toContain(m.id);
@@ -145,13 +167,18 @@ describe("natural command phrasings", () => {
       counts[o]++;
       if (o === "wrong") wrong.push(`${c[0]} -> ${matchCommand(c[0]).id}`);
     }
+    for (const p of ASKS) {
+      const bad = matchCommand(p).decision === "run"; // asked about first is safe
+      if (bad) wrong.push(`${p} -> ${matchCommand(p).id} (ran)`);
+      counts[bad ? "wrong" : "safe"]++;
+    }
     for (const p of [...NOT_COMMANDS, ...NEGATIONS]) {
       const m = matchCommand(p);
       const bad = (m.decision === "run" && m.id !== "no") || ["delete", "deleteLine", "submit"].includes(m.id ?? "");
       if (bad) wrong.push(`${p} -> ${m.id}`);
       counts[bad ? "wrong" : "safe"]++;
     }
-    console.log(`PHRASINGS ${RUNS.length + NOT_COMMANDS.length + NEGATIONS.length}: right ${counts.right}, safe ${counts.safe}, wrong ${counts.wrong}${wrong.length ? ` [${wrong.join("; ")}]` : ""}`);
+    console.log(`PHRASINGS ${RUNS.length + NOT_COMMANDS.length + NEGATIONS.length + ASKS.length}: right ${counts.right}, safe ${counts.safe}, wrong ${counts.wrong}${wrong.length ? ` [${wrong.join("; ")}]` : ""}`);
     expect(wrong).toEqual([]);
   });
 });

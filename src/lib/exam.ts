@@ -993,7 +993,7 @@ export class ExamController {
       await this.run(m.id, m.n);
     } else if (m.decision === "confirm" && m.id) {
       this.pending = { kind: "confirmCommand", match: m };
-      this.say(SAY.didYouSay(m.canonical ?? ""));
+      this.say(m.ask ?? SAY.didYouSay(m.canonical ?? ""));
     } else if (this.state.status === "running" && wordCount(text) >= ENTER_ANSWER_MIN_WORDS) {
       // A whole sentence and no command: she most likely meant Space. Ask; "हाँ" writes
       // it, with its audio, exactly as a Space dictation would be.
@@ -1479,7 +1479,7 @@ export class ExamController {
       case "confirmSubmit":
         return this.say(SAY.confirmSubmitAgain);
       case "confirmCommand":
-        return this.say(SAY.didYouSay(p.match.canonical ?? ""));
+        return this.say(p.match.ask ?? SAY.didYouSay(p.match.canonical ?? ""));
       case "wasCommand":
         return this.say(SAY.wasItCommand);
       case "lowConfidence":
@@ -1511,6 +1511,11 @@ export class ExamController {
         return this.say(SAY.examContinues);
       case "wasCommand":
         if (yes && p.match.replace) return this.startReplace(p.match.replace.x, p.match.replace.y);
+        if (yes && p.match.ask) {
+          // "प्रश्न 2 हटाओ" said with Space: a command, but one that is asked about first.
+          this.pending = { kind: "confirmCommand", match: p.match };
+          return this.say(p.match.ask);
+        }
         if (yes && p.match.id) return this.run(p.match.id, p.match.n);
         this.lineEngine = p.engine;
         return this.acceptDictation(p.text, p.audio, p.confidence);

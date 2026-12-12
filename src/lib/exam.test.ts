@@ -243,6 +243,35 @@ describe("listening by tapping keys", () => {
     expect(c.snapshot().state.log.map((l) => l.detail)).toContain("Deleted Q1 line 2: दूसरी बात");
   });
 
+  it("'प्रश्न 2 हटाओ' never deletes: it asks 'क्या आप लाइन 2 हटाना चाहती हैं?' first, with Enter or Space", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पहली बात");
+    await listen(c, "dictate", "दूसरी बात");
+    await listen(c, "command", "प्रश्न 2 हटाओ");
+    expect(spoken().at(-1)).toBe("क्या आप लाइन 2 हटाना चाहती हैं? हाँ या नहीं।");
+    expect(lines(c)).toEqual(["पहली बात", "दूसरी बात"]);
+    await listen(c, "command", "नहीं");
+    expect(lines(c)).toEqual(["पहली बात", "दूसरी बात"]);
+    await listen(c, "command", "प्रश्न दो हटाओ");
+    await listen(c, "command", "हाँ");
+    expect(lines(c)).toEqual(["पहली बात"]);
+    // Said with Space: "was that a command?", then the same question; nothing is written.
+    await listen(c, "dictate", "प्रश्न 1 हटाओ");
+    expect(spoken().at(-1)).toBe("क्या यह आदेश था? हाँ या नहीं।");
+    await listen(c, "command", "हाँ");
+    expect(spoken().at(-1)).toBe("क्या आप लाइन 1 हटाना चाहती हैं? हाँ या नहीं।");
+    await listen(c, "command", "नहीं");
+    expect(lines(c)).toEqual(["पहली बात"]);
+  });
+
+  it("'अगला प्रश्न पढ़ो' goes to the next question, 'पिछला प्रश्न पढ़ो' to the previous", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "command", "अगला प्रश्न पढ़ो");
+    expect(c.snapshot().state.current).toBe(2);
+    await listen(c, "command", "पिछला प्रश्न पढ़ो");
+    expect(c.snapshot().state.current).toBe(1);
+  });
+
   it("a dictated हाँ/नहीं answers the open question instead of becoming a line", async () => {
     const c = new ExamController(makeState());
     // A low-confidence line is read back and she is asked "सही है?".

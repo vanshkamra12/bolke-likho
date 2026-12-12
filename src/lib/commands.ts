@@ -33,9 +33,9 @@ export const COMMANDS: Record<CommandId, string[]> = {
     // common regional pronunciations of प्रश्न
     "परसन # पढ़ो", "प्रसन # पढ़ो", "परस्न # पढ़ो"],
   repeatQuestion: ["प्रश्न दोबारा पढ़ो", "प्रश्न फिर से पढ़ो", "सवाल दोबारा पढ़ो", "repeat question", "प्रश्न पढ़ो"],
-  next: ["अगला प्रश्न", "अगला सवाल", "next question", "नेक्स्ट क्वेश्चन", "next", "आगे वाला प्रश्न", "आगे वाला सवाल",
+  next: ["अगला प्रश्न", "अगला सवाल", "अगला प्रश्न पढ़ो", "अगला सवाल पढ़ो", "next question", "नेक्स्ट क्वेश्चन", "next", "आगे वाला प्रश्न", "आगे वाला सवाल",
     "अगले प्रश्न पर जाओ", "अगले सवाल पर जाओ", "अगला", "आगे", "नेक्स्ट"],
-  prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन", "पीछे वाला प्रश्न", "पीछे वाला सवाल",
+  prev: ["पिछला प्रश्न", "पिछला सवाल", "पिछला प्रश्न पढ़ो", "पिछला सवाल पढ़ो", "previous question", "प्रीवियस क्वेश्चन", "पीछे वाला प्रश्न", "पीछे वाला सवाल",
     "पिछले प्रश्न पर जाओ", "पिछले सवाल पर जाओ", "पिछला", "पीछे", "previous", "प्रीवियस", "go back"],
   lastLine: ["आखिरी लाइन सुनाओ", "आखिरी लाइन", "last line", "लास्ट लाइन", "लास्ट लाइन सुनाओ"],
   fullAnswer: ["पूरा उत्तर सुनाओ", "पूरा जवाब सुनाओ", "उत्तर सुनाओ", "उत्तर पढ़ो", "read answer", "full answer"],
@@ -82,6 +82,7 @@ export interface CommandMatch {
   decision: "run" | "confirm" | "unknown";
   heard: string;
   canonical?: string; // Hindi phrase to read back when confirming
+  ask?: string; // the whole question to ask instead of "क्या आपने कहा: …?"
 }
 
 /**
@@ -114,6 +115,31 @@ const LINE_WORDS = new Set(["लाइन", "पंक्ति", "line"].map(no
  */
 const DELETE_WORDS = new Set(["हटाओ", "हटा", "मिटाओ", "मिटा", "delete", "डिलीट", "hatao", "attack", "अटैक"].map(normalizeForMatch));
 
+/**
+ * "प्रश्न 2 हटाओ": there is no command that deletes a question. It never runs; the app
+ * asks whether she wants to delete a line ("हाँ" deletes line 2, or the last line).
+ */
+const QUESTION_WORDS = new Set(["प्रश्न", "सवाल", "question", "क्वेश्चन", "परसन", "प्रसन"].map(normalizeForMatch));
+
+/** "प्रश्न N हटाओ" (or "प्रश्न हटाओ"): ask, never run. Null if the words are not that. */
+function deleteQuestion(heard: string, heardNorm: string, n: number | null): CommandMatch | null {
+  const tokens = heardNorm.split(" ");
+  // A short request only: a sentence of her answer may hold both words.
+  if (tokens.length > 5) return null;
+  if (!tokens.some((t) => QUESTION_WORDS.has(t)) || !tokens.some((t) => DELETE_WORDS.has(t))) return null;
+  if (tokens.some((t) => NEGATIONS.has(t) || LINE_WORDS.has(t))) return null;
+  const line = n === null ? "" : ` ${n}`;
+  return {
+    id: n === null ? "delete" : "deleteLine",
+    n: n ?? undefined,
+    score: ASK_AT,
+    decision: "confirm",
+    heard,
+    canonical: n === null ? COMMANDS.delete[0] : `लाइन ${n} हटाओ`,
+    ask: `क्या आप लाइन${line} हटाना चाहती हैं? हाँ या नहीं।`,
+  };
+}
+
 /** Similarity of heard text to one normalised variant, 0..1. */
 function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean, alone = false): number {
   const target = hasNum ? heardWithHash : heardNorm;
@@ -140,6 +166,10 @@ export function matchCommand(heard: string, only?: CommandId[]): CommandMatch {
   const heardNorm = normalizeForMatch(heard);
   if (!heardNorm) return { id: null, score: 0, decision: "unknown", heard };
   const { n, rest } = extractNumber(heard);
+  if (!only) {
+    const askFirst = deleteQuestion(heard, heardNorm, n);
+    if (askFirst) return askFirst;
+  }
 
   let best: { id: CommandId; s: number; variant: string; hasNum: boolean } | null = null;
   for (const c of NORMALISED) {
@@ -177,7 +207,7 @@ export function yesNo(heard: string): boolean | null {
 export function looksLikeCommand(text: string): CommandMatch | null {
   const m = matchCommand(text);
   if (!m.id || m.id === "yes" || m.id === "no") return null;
-  return m.decision === "run" ? m : null;
+  return m.decision === "run" || m.ask ? m : null;
 }
 
 const NUMBER_FILLERS = new Set(["नंबर", "number", "no"].map(normalizeForMatch));
