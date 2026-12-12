@@ -165,6 +165,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 /* Radio to the left of its text; the global label (column) and input (full width) rules would stack them. */
 .voice-mode label { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; line-height: 1.45; font-weight: 400; cursor: pointer; }
 .voice-mode input[type="radio"] { width: auto; flex: none; margin: 4px 0 0; padding: 0; cursor: pointer; }
+.captions-opt { flex-direction: row; gap: 10px; align-items: flex-start; margin-top: 16px; line-height: 1.45; font-weight: 400; cursor: pointer; }
+.captions-opt input[type="checkbox"] { width: auto; flex: none; margin: 4px 0 0; padding: 0; cursor: pointer; }
 
 /* Start exam: the one teal-bordered card, its button left-aligned at its natural width. */
 .card.start { border: 1.5px solid var(--accent); background: #fbfdfc; }
@@ -340,6 +342,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .net-badge.online { color: #8fd18f; }
 .net-badge.device { color: #ffb74d; }
 .net-badge.audio { color: #ff8a80; }
+.caption { margin: -10px 0 0 40px; font-family: var(--sans); font-size: 16px; line-height: 1.4; color: #b0b0b0; }
 .heard { margin-top: -10px; font-family: var(--sans); font-size: 16px; color: #b0b0b0; }
 .heard span { font-family: var(--deva); color: #e2e2e2; }
 .legend { margin-top: auto; border-top: 1px solid #333; padding-top: 14px; color: #a3a3a3; font-size: 15px; }

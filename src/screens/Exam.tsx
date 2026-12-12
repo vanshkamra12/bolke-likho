@@ -5,6 +5,8 @@ import type { ExamState, Segment } from "../types";
 import { ExamController, type Connection, type ListenKind, type Snapshot } from "../lib/exam";
 import { onVoiceStuck, stopSpeaking, voiceStuck } from "../lib/voice";
 import { useResultCode } from "./Script";
+import { captionFor } from "../lib/captions";
+import { loadCaptions } from "../lib/storage";
 
 /**
  * The exam keys. Space (by `code` or `key`: some layouts report only one) starts
@@ -65,6 +67,8 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   const doneRef = useRef<HTMLDivElement>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // The teacher's Setup choice; read once per exam screen.
+  const [captions] = useState(loadCaptions);
   // Chrome's voice stopped speaking (see voice.ts): tell the teacher how to fix it.
   const [stuck, setStuck] = useState(voiceStuck);
   useEffect(() => onVoiceStuck(setStuck), []);
@@ -296,6 +300,12 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
           </svg>
           <span>{lastSpoken || "…"}</span>
         </div>
+        {/* For observers who don't read Hindi. Outside the reply line and #sr-live: never announced. */}
+        {captions && captionFor(lastSpoken) && (
+          <p className="caption" lang="en" aria-hidden>
+            {captionFor(lastSpoken)}
+          </p>
+        )}
         {heardUnclear && (
           <div className="heard" aria-hidden>
             Not understood. Chrome heard: <span lang="hi">“{heardUnclear}”</span>

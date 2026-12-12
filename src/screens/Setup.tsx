@@ -18,6 +18,7 @@ import {
 import { hasHindiVoice, loadVoices, speak, unlockAudio } from "../lib/voice";
 import type { TabStatus } from "../lib/tabs";
 import Results from "./Results";
+import { loadCaptions, saveCaptions } from "../lib/storage";
 
 const DEMO_PAPER = `1. प्रकाश संश्लेषण क्या है?
 2. 1857 के विद्रोह के दो कारण लिखिए।
@@ -82,6 +83,11 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
   useEffect(() => {
     if (previous) nameRef.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [captions, setCaptionsState] = useState(loadCaptions);
+  const setCaptions = (on: boolean) => {
+    setCaptionsState(on);
+    saveCaptions(on);
+  };
   const setVoiceMode = (m: VoiceMode) => {
     setVoiceModeState(m);
     rememberVoiceMode(m);
@@ -433,6 +439,13 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                 </span>
               </label>
             </fieldset>
+            <label className="captions-opt">
+              <input type="checkbox" checked={captions} onChange={(e) => setCaptions(e.target.checked)} />
+              <span>
+                <strong>English captions (for observers)</strong>: a short English line under the app&apos;s spoken reply on the exam screen.
+                Not read out, not sent to the screen reader.
+              </span>
+            </label>
           </section>
 
           <section className={`card step${engine === "sarvam" ? " not-needed" : ""}`} aria-labelledby="step4">

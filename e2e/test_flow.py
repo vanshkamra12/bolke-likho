@@ -391,6 +391,8 @@ def main():
         check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस") and wait_spoken("एंटर"), spoken())
         time.sleep(0.3)
         check("Start never calls install() (no silent 60 MB download)", page.evaluate("window.__installs") == 0)
+        check("English captions are off by default: no caption under the reply", page.locator(".caption").count() == 0
+              and page.evaluate("localStorage.getItem('bolke-likho:captions:v1')") is None)
         check("Setup speech test stopped when the exam started", page.evaluate("window.__live") == 0,
               page.evaluate("window.__live"))
         check("role=application covers the exam only, with the live region inside",
@@ -925,8 +927,16 @@ def main():
 
         print("Screen-reader mode")
         page.check("input[value=screenreader]")
+        check("Setup: 'English captions (for observers)' unchecked by default",
+              not page.get_by_label("English captions (for observers)").is_checked())
+        page.get_by_label("English captions (for observers)").check()
         reset_spoken()
         page.click("text=Start exam")
+        # Every text written to #sr-live from here on, to prove the captions never reach it.
+        page.wait_for_selector("#sr-live")
+        page.evaluate("""() => { window.__liveLog = []; const r = document.getElementById('sr-live');
+            new MutationObserver(() => { const t = r.textContent.replace(/\u200b/g, ''); if (t) window.__liveLog.push(t); })
+              .observe(r, { childList: true, characterData: true, subtree: true }); }""")
 
         def wait_live(fragment, timeout=6.0):
             end = time.time() + timeout
@@ -941,9 +951,18 @@ def main():
         check("replies in a row are all announced", wait_live("3 प्रश्न, 10 मिनट") and wait_live("प्रश्न 1। प्रकाश"), live_text())
         page.keyboard.press("F2")
         check("F2 is announced", wait_live("प्रश्न 1, कुल 3।"), live_text())
+        time.sleep(0.2)
+        cap = page.evaluate("""() => { const c = document.querySelector('.caption'); return c && { text: c.textContent,
+            hidden: c.getAttribute('aria-hidden'), inLive: !!c.closest('[aria-live], #sr-live, [role=status], [role=alert], [role=log]') }; }""")
+        check("captions on: an English caption under the reply, aria-hidden, outside any live region",
+              cap and cap["text"].startswith("Question 1 of 3;") and cap["hidden"] == "true" and not cap["inLive"], cap)
         speak_answer("स्क्रीन रीडर से लिखा उत्तर")
         check("dictation reply is announced", wait_live("प्रश्न 1 में लिख लिया"), live_text())
         check("screen-reader mode: the app itself says nothing", spoken() == "", spoken())
+        live_log = page.evaluate("window.__liveLog")
+        check("captions on: #sr-live got only the Hindi replies, never a caption",
+              len(live_log) >= 2 and any("प्रश्न 1, कुल 3।" in t for t in live_log) and any("प्रश्न 1 में लिख लिया" in t for t in live_log)
+              and not any(re.search(r"[A-Za-z]", t) for t in live_log), live_log)
         command_text = "तेज़ बोलो"
         give_command(command_text)
         check("speed is the screen reader's own setting", wait_live("स्क्रीन रीडर की सेटिंग"), live_text())
@@ -954,7 +973,9 @@ def main():
         page.reload()
         page.wait_for_selector("text=Start exam")
         check("Setup: voice mode remembered after a reload", page.is_checked("input[value=screenreader]"))
+        check("Setup: captions choice remembered after a reload", page.get_by_label("English captions (for observers)").is_checked())
         page.check("input[value=self]")
+        page.get_by_label("English captions (for observers)").uncheck()
         print("Offline and back online")
         page.goto(BASE + "/?reset")
         page.wait_for_selector("text=Start exam")

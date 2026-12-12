@@ -107,6 +107,23 @@ export function loadLastSetup(): ExamConfig | undefined {
   }
 }
 
+// English captions for observers on the exam screen: a laptop setting, kept like the voice mode.
+const CAPTIONS_KEY = "bolke-likho:captions:v1";
+export function loadCaptions(): boolean {
+  try {
+    return localStorage.getItem(CAPTIONS_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+export function saveCaptions(on: boolean) {
+  try {
+    localStorage.setItem(CAPTIONS_KEY, on ? "on" : "off");
+  } catch {
+    // storage blocked: the choice just isn't remembered
+  }
+}
+
 export function clearLastSetup() {
   try {
     localStorage.removeItem(SETUP_KEY);
