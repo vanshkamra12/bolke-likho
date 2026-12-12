@@ -212,6 +212,17 @@ describe("listening by tapping keys", () => {
     expect(engine().start).toHaveBeenCalledTimes(1);
   });
 
+  it("undo says where she is: 'वापस आ गया, प्रश्न 2 में।'", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "पौधे भोजन बनाते हैं");
+    await listen(c, "command", "अगला प्रश्न");
+    await listen(c, "dictate", "विद्रोह 1857 में हुआ");
+    await listen(c, "command", "इसे हटाओ");
+    await listen(c, "command", "वापस लाओ");
+    expect(spoken().at(-1)).toBe("वापस आ गया, प्रश्न 2 में।");
+    expect(lines(c)).toEqual(["पौधे भोजन बनाते हैं", "विद्रोह 1857 में हुआ"]);
+  });
+
   it("reads and deletes any line by number, and undo brings it back", async () => {
     const c = new ExamController(makeState());
     await listen(c, "dictate", "पहली बात");
@@ -223,6 +234,7 @@ describe("listening by tapping keys", () => {
     expect(lines(c)).toEqual(["पहली बात", "तीसरी बात"]);
     await listen(c, "command", "वापस लाओ");
     expect(lines(c)).toEqual(["पहली बात", "दूसरी बात", "तीसरी बात"]);
+    expect(spoken().at(-1)).toBe("वापस आ गया, प्रश्न 1 में।");
     await listen(c, "command", "लाइन 9 सुनाओ");
     expect(spoken().at(-1)).toBe("लाइन 9 नहीं है। इस प्रश्न में 3 लाइनें हैं।");
     expect(c.snapshot().state.log.map((l) => l.detail)).toContain("Deleted Q1 line 2: दूसरी बात");

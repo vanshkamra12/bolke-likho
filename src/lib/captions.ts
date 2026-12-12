@@ -19,7 +19,7 @@ export function captionFor(reply: string): string | null {
   if ((m = t.match(/^प्रश्न (\d+) में लिख लिया।$/))) return `Written in question ${m[1]}.`;
   if (t.startsWith("हटा दिया: ")) return "Deleted the last line. (Undo: “वापस लाओ”)";
   if (t === SAY.rejectedSegment) return "Deleted. Say it again.";
-  if (t === SAY.restored) return "Undone: the line is back.";
+  if ((m = t.match(/^वापस आ गया, प्रश्न (\d+) में।$/))) return `Undone: the line is back, in question ${m[1]}.`;
   if (t.startsWith("बदल दिया: ")) return "Replaced.";
   if (t === SAY.kept) return "OK, kept as heard.";
   if (t === SAY.nothingDone) return "OK, nothing changed.";

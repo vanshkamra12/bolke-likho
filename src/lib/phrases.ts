@@ -99,7 +99,8 @@ export const SAY = {
   linePart: (n: number, text: string) => `लाइन ${n}। ${text}`,
   noSuchLine: (n: number, lines: number) => `लाइन ${n} नहीं है। इस प्रश्न में ${lines ? lineCount(lines) + " " + (lines === 1 ? "है" : "हैं") : "अभी कुछ नहीं लिखा"}।`,
   nothingToDelete: "हटाने को कुछ नहीं है।",
-  restored: "वापस आ गया।",
+  /** Undo, and where she now is (the line's question). */
+  restored: (q: number) => `वापस आ गया, प्रश्न ${q} में।`,
   nothingToRestore: "वापस लाने को कुछ नहीं है।",
 
   // "X को Y से बदलो"

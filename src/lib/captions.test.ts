@@ -10,7 +10,7 @@ describe("English captions", () => {
     const cases: [string, string][] = [
       [SAY.written(2), "Written in question 2."],
       [SAY.deleted("पौधे भोजन"), "Deleted the last line. (Undo: “वापस लाओ”)"],
-      [SAY.restored, "Undone: the line is back."],
+      [SAY.restored(2), "Undone: the line is back, in question 2."],
       [SAY.replaced("खाना"), "Replaced."],
       [SAY.kept, "OK, kept as heard."],
       [SAY.nothingDone, "OK, nothing changed."],

@@ -1211,7 +1211,7 @@ export class ExamController {
     this.state.current = seg.q;
     this.log("edit", `Restored ${this.lineLabel(seg)}`);
     this.commit();
-    this.say(SAY.restored);
+    this.say(SAY.restored(seg.q));
   }
 
   private askSubmit() {
