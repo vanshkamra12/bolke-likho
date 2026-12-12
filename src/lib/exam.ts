@@ -21,6 +21,7 @@ import {
   looksLikeCommand,
   matchCommand,
   onlyYesNo,
+  skipsWord,
   yesNo,
   type CommandId,
   type CommandMatch,
@@ -135,6 +136,8 @@ const SILENCE_GRACE_MS = 350;
 const QUICK_TAP_MS = 800;
 /** Said with Enter, this many words matching no command are probably her answer: ask whether to write them. */
 const ENTER_ANSWER_MIN_WORDS = 6;
+/** Said with Enter while a doubtful word is awaited: at most this many words can be the word. */
+const ENTER_WORD_MAX_WORDS = 3;
 /** A listen with no text is retried with the other engine only up to this length: the clip is replayed in real time. */
 const RETRY_MAX_MS = 30_000;
 /** Online (cloud) dictation: she has been speaking this long with no result at all: the recogniser is stuck. */
@@ -987,10 +990,17 @@ export class ExamController {
         void repeatLast(); // re-hear the instruction and keep waiting for the word
         return;
       }
-      // She re-said the word with Enter instead of Space: take it as the word, unless
-      // it is clearly another command (she moved on) or a yes/no (as before).
-      const movedOn = m.decision === "run" && m.id !== null;
-      if (!movedOn) {
+      // "skip" / "छोड़ दो": leave the word as heard, marked [?] for the teacher.
+      if (skipsWord(text)) {
+        const found = this.findFlag(this.pending);
+        if (!found) return this.clearPending();
+        this.log("command", `Skipped re-saying the word: “${text}”`);
+        return this.markUnresolved(found.seg, found.flag);
+      }
+      // She re-said the word with Enter instead of Space: take it as the word only if
+      // it matches no command at all and is short (a word, not a request). Anything else
+      // is handled as any Enter command would be, and the word is left as it was.
+      if (m.decision === "unknown" && wordCount(text) <= ENTER_WORD_MAX_WORDS) {
         this.log("command", `Re-said the word with Enter: “${text}”`);
         return this.onFlagRetry(this.pending, text);
       }
@@ -1001,10 +1011,10 @@ export class ExamController {
     } else if (m.decision === "confirm" && m.id) {
       this.pending = { kind: "confirmCommand", match: m };
       this.say(SAY.didYouSay(m.canonical ?? ""));
-    } else if (this.state.status === "running" && text.split(/\s+/).filter(Boolean).length >= ENTER_ANSWER_MIN_WORDS) {
+    } else if (this.state.status === "running" && wordCount(text) >= ENTER_ANSWER_MIN_WORDS) {
       // A whole sentence and no command: she most likely meant Space. Ask; "हाँ" writes
       // it, with its audio, exactly as a Space dictation would be.
-      this.log("command", `Not a command (${text.split(/\s+/).filter(Boolean).length} words): asked whether to write it as her answer`);
+      this.log("command", `Not a command (${wordCount(text)} words): asked whether to write it as her answer`);
       this.pending = { kind: "enterAnswer", text, audio, confidence: heard.confidence, engine: this.lineEngine };
       this.say(SAY.writeLineAsAnswer);
     } else {
@@ -1680,6 +1690,8 @@ const COMMAND_LABELS: Record<CommandId, string> = {
 function commandLabel(id: CommandId, n?: number): string {
   return COMMAND_LABELS[id] + (n ? ` ${n}` : "");
 }
+
+const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 function isRepeat(m: CommandMatch): boolean {
   return m.decision === "run" && m.id === "repeat";

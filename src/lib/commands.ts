@@ -46,7 +46,7 @@ export const COMMANDS: Record<CommandId, string[]> = {
   undo: ["वापस लाओ", "undo", "अनडू", "wapas lao", "vapas lao"],
   checkWords: ["शब्द जाँचो", "शब्द चेक करो", "check words", "चेक वर्ड्स"],
   time: ["कितना समय बचा है", "समय कितना बचा है", "कितना टाइम बचा है", "time left", "टाइम", "समय बताओ", "टाइम बताओ", "how much time is left"],
-  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट", "दोबारा सुनाओ", "फिर से", "दोबारा"],
+  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट", "दोबारा सुनाओ", "फिर से", "दोबारा", "दोबारा बोलो", "दोबारा बोलिए", "फिर से बोलिए"],
   help: ["मदद", "मदद करो", "help", "हेल्प"],
   submit: ["उत्तर जमा करो", "जमा करो", "submit", "सबमिट", "सबमिट करो"],
   // Chrome's hi-IN recogniser often writes "लाइन 1 सुनाओ / हटाओ" in English letters,
@@ -217,6 +217,15 @@ export function onlyYesNo(heard: string): boolean | null {
     if (s > best.s) best = { s, yes };
   }
   return best.s >= RUN_AT ? best.yes : null;
+}
+
+/** "Leave this word": said while the app waits for a doubtful word to be re-said. */
+const SKIP_WORD = ["skip", "स्किप", "छोड़ दो", "छोड़ो", "छोड़ दीजिए", "रहने दो", "जाने दो", "इसे छोड़ दो", "skip it", "leave it"].map(normalizeForMatch);
+
+/** "skip" / "छोड़ दो": she wants to leave the doubtful word, not write these words as it. */
+export function skipsWord(heard: string): boolean {
+  const h = normalizeForMatch(heard);
+  return Boolean(h) && SKIP_WORD.some((v) => similarity(h, v) >= RUN_AT);
 }
 
 /** Words Chrome has written for बदलो (and close forms of it). */

@@ -1170,6 +1170,34 @@ describe("X को Y से बदलो", () => {
     expect(c.snapshot().state.log.some((l) => l.detail === "Re-said the word with Enter: “1857”")).toBe(true);
   });
 
+  // Integrity: an Enter reply is the word only if it matches no command and is 3 words or fewer.
+  it.each(["दोबारा बोलो", "फिर से बोलिए", "skip", "छोड़ दो", "अगले प्रश्न पर चलो", "कितना समय है", "पौधे हरे रंग के होते"])(
+    "while a doubtful word is awaited, Enter + '%s' is never written into the answer",
+    async (said) => {
+      const c = new ExamController(makeState());
+      await listen(c, "dictate", "यह 1875 में हुआ");
+      await listen(c, "command", "नहीं");
+      expect(c.snapshot().waitingFor).toBe("flagRetry");
+      await listen(c, "command", said);
+      expect(lines(c)).toEqual(["यह 1875 में हुआ"]);
+      expect(c.snapshot().state.segments[0].edits).toBeUndefined();
+      expect(c.snapshot().state.log.some((l) => l.detail.startsWith("Re-said the word with Enter"))).toBe(false);
+    },
+  );
+
+  it("'दोबारा बोलो' re-hears the instruction and keeps waiting; 'skip' leaves the word marked [?]", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "यह 1875 में हुआ");
+    await listen(c, "command", "नहीं");
+    await listen(c, "command", "दोबारा बोलो");
+    expect(vi.mocked(voice.repeatLast)).toHaveBeenCalled();
+    expect(c.snapshot().waitingFor).toBe("flagRetry");
+    await listen(c, "command", "skip");
+    expect(c.snapshot().waitingFor).toBeNull();
+    expect(c.snapshot().state.segments[0].flags[0].status).toBe("unresolved");
+    expect(lines(c)).toEqual(["यह 1875 में हुआ"]);
+  });
+
   it("while re-saying with Enter, a clear command still runs (she moved on) and the word is left as it was", async () => {
     const c = new ExamController(makeState());
     await listen(c, "dictate", "यह 1875 में हुआ");
