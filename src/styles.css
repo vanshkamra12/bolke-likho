@@ -246,7 +246,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   transition: box-shadow 0.12s;
 }
 .exam.is-dictate { box-shadow: inset 0 0 0 6px var(--dictate); }
-.exam.is-command { box-shadow: inset 0 0 0 10px var(--command); }
+.exam.is-command { box-shadow: inset 0 0 0 6px var(--command); }
 .exam :focus-visible { outline: 3px solid var(--haldi); outline-offset: 3px; }
 /* The role="application" area: everything but the teacher's footer. */
 .exam-app { flex: 1; display: flex; flex-direction: column; gap: 20px; outline: none; }

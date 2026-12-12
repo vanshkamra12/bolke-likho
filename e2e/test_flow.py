@@ -345,6 +345,33 @@ def main():
               page.is_disabled("text=Start exam") and "1 to 180 minutes" in page.inner_text(".setup"))
         page.fill("input[type=number]", "10")
         check("valid time limit enables Start", page.is_enabled("text=Start exam"))
+        # Student name and roll number are required (trimmed). Start with one empty: no
+        # exam, an inline error under the field, aria-invalid + aria-describedby, focus there.
+        def field_state(i):
+            return page.evaluate("""i => { const el = document.querySelectorAll('.grid input')[i];
+                const id = el.getAttribute('aria-describedby'), note = id && document.getElementById(id);
+                return { invalid: el.getAttribute('aria-invalid'), describedby: id, error: note ? note.textContent : null,
+                         focused: document.activeElement === el }; }""", i)
+        page.get_by_label("Roll number").fill("   ")
+        page.click("text=Start exam")
+        time.sleep(0.4)
+        roll = field_state(1)
+        check("empty roll number: Start does not start the exam", page.locator(".exam-app").count() == 0 and page.is_visible("text=Start exam"))
+        check("empty roll number: error under the field, aria-invalid, aria-describedby, focus in the field",
+              roll == {"invalid": "true", "describedby": "roll-error", "error": "Enter the roll number", "focused": True}, roll)
+        check("empty roll number: the filled name has no error", field_state(0)["invalid"] is None and page.locator("#name-error").count() == 0)
+        page.get_by_label("Student name").fill("")
+        page.click("text=Start exam")
+        time.sleep(0.3)
+        name = field_state(0)
+        check("both empty: no start, both errors, focus on the first empty field (name)",
+              page.locator(".exam-app").count() == 0 and name == {"invalid": "true", "describedby": "name-error", "error": "Enter the student's name", "focused": True}
+              and field_state(1)["error"] == "Enter the roll number", [name, field_state(1)])
+        page.get_by_label("Student name").fill("सीमा")
+        check("error clears once the name is filled", field_state(0) == {"invalid": None, "describedby": None, "error": None, "focused": True}
+              and field_state(1)["error"] == "Enter the roll number", [field_state(0), field_state(1)])
+        page.get_by_label("Roll number").fill("10-07")
+        check("error clears once the roll number is filled", field_state(1)["invalid"] is None and page.locator("#roll-error").count() == 0)
         page.evaluate("t => window.__queue.push(t)", "नमस्ते यह एक परीक्षण है")
         page.click("text=Speech test")
         page.wait_for_selector("text=Heard:", timeout=9000)
@@ -358,6 +385,8 @@ def main():
         # Start pressed while a second speech test is still listening: the test must stop.
         page.click("text=Speech test")
         page.click("text=Start exam")
+        page.wait_for_selector(".exam-app", timeout=5000)
+        check("name and roll number filled: Start starts the exam", page.locator(".exam-app").count() == 1)
         # The greeting is spoken in parts, so wait for the part that names the keys.
         check("greeting names both keys", wait_spoken("नमस्ते सीमा") and wait_spoken("स्पेस") and wait_spoken("एंटर"), spoken())
         time.sleep(0.3)
@@ -1350,6 +1379,7 @@ def main():
         codes = []
         for name in ["अमन", "रीना"]:
             page.get_by_label("Student name").fill(name)
+            page.get_by_label("Roll number").fill("10-0" + str(len(codes) + 1))  # empty after a test
             page.click("text=Start exam")
             time.sleep(1)
             command("परीक्षा शुरू करो", "प्रश्न 1।")
@@ -1549,7 +1579,11 @@ def main():
         wait_spoken("परीक्षा शुरू करो")
         reset_spoken()
         page.keyboard.press("Enter")
-        time.sleep(1.5)
+        page.wait_for_selector(".exam.is-command", timeout=3000)
+        time.sleep(0.4)  # the border fades in over 0.12 s
+        shadow = page.evaluate("getComputedStyle(document.querySelector('.exam')).boxShadow")
+        check("command border around the screen is 6px, like dictation", shadow.replace(" inset", "").endswith("0px 0px 0px 6px"), shadow)
+        time.sleep(0.8)
         page.keyboard.press("Enter")
         check("Sarvam exam: no meter for a command", page.locator(".mic-time, .mic-level, .dictation-meter").count() == 0)
         answer_held(200, {"transcript": "परीक्षा शुरू करो", "model": "saaras:v4", "mode": "verbatim"})

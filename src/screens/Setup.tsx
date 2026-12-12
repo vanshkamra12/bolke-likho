@@ -73,6 +73,12 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
   const [voiceMode, setVoiceModeState] = useState<VoiceMode>(() => previous?.voiceMode ?? savedVoiceMode());
   // After a test, the teacher's next step is the next student's name.
   const nameRef = useRef<HTMLInputElement>(null);
+  const rollRef = useRef<HTMLInputElement>(null);
+  // Name and roll number are required (they head the answer script). Errors show only
+  // after Start was pressed, and each clears as soon as its field is filled.
+  const [triedStart, setTriedStart] = useState(false);
+  const nameError = triedStart && !studentName.trim();
+  const rollError = triedStart && !rollNo.trim();
   useEffect(() => {
     if (previous) nameRef.current?.focus();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -222,12 +228,17 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
   };
 
   const begin = () => {
+    if (!studentName.trim() || !rollNo.trim()) {
+      setTriedStart(true);
+      (!studentName.trim() ? nameRef : rollRef).current?.focus();
+      return;
+    }
     speechTestRef.current?.abort();
     speechTestRef.current = null;
     unlockAudio(); // this click lets the app speak and beep
     onStart(
       {
-        studentName: studentName.trim() || "छात्र",
+        studentName: studentName.trim(),
         rollNo: rollNo.trim(),
         testTitle: testTitle.trim() || "Practice test",
         minutes: Math.min(MAX_MINUTES, minutesNum),
@@ -277,11 +288,33 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
             <div className="grid">
               <label>
                 Student name
-                <input ref={nameRef} value={studentName} onChange={(e) => setStudentName(e.target.value)} />
+                <input
+                  ref={nameRef}
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? "name-error" : undefined}
+                />
+                {nameError && (
+                  <span id="name-error" className="field-note bad">
+                    Enter the student&apos;s name
+                  </span>
+                )}
               </label>
               <label>
                 Roll number
-                <input value={rollNo} onChange={(e) => setRollNo(e.target.value)} />
+                <input
+                  ref={rollRef}
+                  value={rollNo}
+                  onChange={(e) => setRollNo(e.target.value)}
+                  aria-invalid={rollError ? true : undefined}
+                  aria-describedby={rollError ? "roll-error" : undefined}
+                />
+                {rollError && (
+                  <span id="roll-error" className="field-note bad">
+                    Enter the roll number
+                  </span>
+                )}
               </label>
               <label>
                 Test title
