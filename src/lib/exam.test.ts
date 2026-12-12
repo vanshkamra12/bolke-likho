@@ -449,7 +449,7 @@ describe("online and offline recognition", () => {
 
   it("without the offline model it stays online, keeps her audio and says so", async () => {
     const c = new ExamController(makeState());
-    engine().localStatus = "downloadable"; // the teacher never clicked Install offline Hindi
+    engine().localStatus = "downloadable"; // the teacher never clicked Enable offline Hindi
     c.networkChanged(false);
     expect(engine().setMode).toHaveBeenLastCalledWith("online"); // still a fresh recogniser
     expect(spoken().at(-1)).toBe("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।");

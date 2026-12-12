@@ -504,7 +504,7 @@ export class ExamController {
   /**
    * Find out whether Chrome's offline Hindi can be used. Only checks: install()
    * is never called here, because it would download Google's Hindi pack (about
-   * 60 MB) on any laptop. Only the teacher's "Install offline Hindi" click does that.
+   * 60 MB) on any laptop. Only the teacher's "Enable offline Hindi" click does that.
    */
   private async prepareOffline() {
     const c = this.chrome;

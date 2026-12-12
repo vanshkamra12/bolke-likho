@@ -429,6 +429,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                 </option>
               </select>
             </label>
+            <p className="hint engine-privacy">Chrome online: audio goes to Google. Sarvam: audio goes to Sarvam. Offline Hindi: stays on this laptop.</p>
             {/* Browsers cannot tell whether a screen reader is running, so the teacher chooses. */}
             <fieldset className="voice-mode">
               <legend>How the student hears the app</legend>
@@ -447,7 +448,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                   onChange={() => setVoiceMode("screenreader")}
                 />
                 <span>
-                  <strong>Screen-reader mode</strong>: replies go to her screen reader (NVDA, JAWS), which reads them in its own voice. Turn on its
+                  <strong>Screen-reader mode</strong>: replies go to her screen reader (tested with NVDA; JAWS not tested), which reads them in its own voice. Turn on its
                   automatic language switching with a Hindi voice. <strong>Wired headphones required</strong>, or the screen reader&apos;s speech can
                   end up in her answer.
                 </span>

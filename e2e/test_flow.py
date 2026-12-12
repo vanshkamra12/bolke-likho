@@ -1642,6 +1642,8 @@ def main():
         check("Setup: no Sarvam offline note while Chrome is chosen", page.locator(".sarvam-offline").count() == 0)
         step4 = "section[aria-labelledby=step4]"
         check("Setup: step 4 active with Chrome", "not-needed" not in (page.get_attribute(step4, "class") or ""))
+        check("Setup: under the engine choice, where the audio goes for each engine",
+              page.inner_text(".engine-privacy") == "Chrome online: audio goes to Google. Sarvam: audio goes to Sarvam. Offline Hindi: stays on this laptop.")
         page.select_option("label.engine select", "sarvam")
         check("Setup: Sarvam chosen -> step 4 greyed, says it is not needed",
               "not-needed" in (page.get_attribute(step4, "class") or "")

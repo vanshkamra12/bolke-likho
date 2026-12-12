@@ -180,7 +180,7 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
               <th scope="row">Time taken</th>
               <td>{taken ? `${taken} of ${config.minutes} min` : "—"}</td>
               <th scope="row">Written by</th>
-              <td>Student by voice (BolKe Likho, verbatim)</td>
+              <td>Student by voice (BolKe Likho; speech recognition, not reworded)</td>
             </tr>
             {state.closedGaps?.length ? (
               <tr className="closed-gaps">
