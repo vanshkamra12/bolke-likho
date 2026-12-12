@@ -1143,6 +1143,28 @@ describe("X को Y से बदलो", () => {
     expect(seg.edits?.map((e) => [e.from, e.to])).toEqual([["1875", "1857"]]);
   });
 
+  it("the word re-said with Enter instead of Space is taken as the word too", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "यह 1875 में हुआ");
+    await listen(c, "command", "नहीं");
+    expect(c.snapshot().waitingFor).toBe("flagRetry");
+    await listen(c, "command", "1857");
+    expect(lines(c)).toEqual(["यह 1857 में हुआ"]);
+    expect(spoken().at(-1)).toBe("बदल दिया: 1857।");
+    expect(c.snapshot().waitingFor).toBeNull();
+    expect(c.snapshot().state.log.some((l) => l.detail === "Re-said the word with Enter: “1857”")).toBe(true);
+  });
+
+  it("while re-saying with Enter, a clear command still runs (she moved on) and the word is left as it was", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "dictate", "यह 1875 में हुआ");
+    await listen(c, "command", "नहीं");
+    await listen(c, "command", "समय बताओ");
+    expect(spoken().at(-1)).toMatch(/बचे हैं।$/);
+    expect(lines(c)).toEqual(["यह 1875 में हुआ"]);
+    expect(c.snapshot().waitingFor).toBeNull();
+  });
+
   it("not in the answer: says so and changes nothing", async () => {
     const c = await withLines();
     await listen(c, "command", "हाथी को घोड़ा से बदलो");

@@ -943,6 +943,13 @@ export class ExamController {
         void repeatLast(); // re-hear the instruction and keep waiting for the word
         return;
       }
+      // She re-said the word with Enter instead of Space: take it as the word, unless
+      // it is clearly another command (she moved on) or a yes/no (as before).
+      const movedOn = m.decision === "run" && m.id !== null;
+      if (!movedOn) {
+        this.log("command", `Re-said the word with Enter: “${text}”`);
+        return this.onFlagRetry(this.pending, text);
+      }
       this.clearPending(); // she moved on
     }
     if (m.decision === "run" && m.id) {
