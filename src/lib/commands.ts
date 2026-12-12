@@ -33,15 +33,20 @@ export const COMMANDS: Record<CommandId, string[]> = {
     // common regional pronunciations of प्रश्न
     "परसन # पढ़ो", "प्रसन # पढ़ो", "परस्न # पढ़ो"],
   repeatQuestion: ["प्रश्न दोबारा पढ़ो", "प्रश्न फिर से पढ़ो", "सवाल दोबारा पढ़ो", "repeat question", "प्रश्न पढ़ो"],
-  next: ["अगला प्रश्न", "अगला सवाल", "next question", "नेक्स्ट क्वेश्चन", "next", "आगे वाला प्रश्न", "आगे वाला सवाल"],
-  prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन", "पीछे वाला प्रश्न", "पीछे वाला सवाल"],
+  next: ["अगला प्रश्न", "अगला सवाल", "next question", "नेक्स्ट क्वेश्चन", "next", "आगे वाला प्रश्न", "आगे वाला सवाल",
+    "अगले प्रश्न पर जाओ", "अगले सवाल पर जाओ", "अगला", "आगे", "नेक्स्ट"],
+  prev: ["पिछला प्रश्न", "पिछला सवाल", "previous question", "प्रीवियस क्वेश्चन", "पीछे वाला प्रश्न", "पीछे वाला सवाल",
+    "पिछले प्रश्न पर जाओ", "पिछले सवाल पर जाओ", "पिछला", "पीछे", "previous", "प्रीवियस", "go back"],
   lastLine: ["आखिरी लाइन सुनाओ", "आखिरी लाइन", "last line", "लास्ट लाइन", "लास्ट लाइन सुनाओ"],
   fullAnswer: ["पूरा उत्तर सुनाओ", "पूरा जवाब सुनाओ", "उत्तर सुनाओ", "उत्तर पढ़ो", "read answer", "full answer"],
-  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो", "ise hatao", "hatao", "मिटाओ", "मिटा दो", "इसको हटा दो", "इसे हटा दो", "इसको हटाओ"],
+  delete: ["इसे हटाओ", "हटाओ", "delete", "डिलीट", "डिलीट करो", "ise hatao", "hatao", "मिटाओ", "मिटा दो", "इसको हटा दो", "इसे हटा दो", "इसको हटाओ",
+    // "delete" deletes the last line, so "the last line" is the same command.
+    "आखिरी लाइन हटाओ", "आखिरी लाइन हटा दो", "आखिरी लाइन मिटाओ", "लास्ट लाइन हटाओ", "लास्ट लाइन डिलीट करो",
+    "delete last line", "delete the last line", "last line delete"],
   undo: ["वापस लाओ", "undo", "अनडू", "wapas lao", "vapas lao"],
   checkWords: ["शब्द जाँचो", "शब्द चेक करो", "check words", "चेक वर्ड्स"],
-  time: ["कितना समय बचा है", "समय कितना बचा है", "कितना टाइम बचा है", "time left", "टाइम"],
-  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट", "दोबारा सुनाओ"],
+  time: ["कितना समय बचा है", "समय कितना बचा है", "कितना टाइम बचा है", "time left", "टाइम", "समय बताओ", "टाइम बताओ", "how much time is left"],
+  repeat: ["दोहराओ", "फिर से बोलो", "repeat", "रिपीट", "दोबारा सुनाओ", "फिर से", "दोबारा"],
   help: ["मदद", "मदद करो", "help", "हेल्प"],
   submit: ["उत्तर जमा करो", "जमा करो", "submit", "सबमिट", "सबमिट करो"],
   // Chrome's hi-IN recogniser often writes "लाइन 1 सुनाओ / हटाओ" in English letters,
@@ -53,9 +58,9 @@ export const COMMANDS: Record<CommandId, string[]> = {
   deleteLine: ["लाइन # हटाओ", "पंक्ति # हटाओ", "line # हटाओ", "लाइन # डिलीट करो", "delete line #",
     "line # hatao", "line # delete", "line # attack", "लाइन # अटैक", "लाइन # मिटाओ", "लाइन # मिटा दो", "पंक्ति # मिटाओ",
     "# लाइन हटाओ", "# लाइन हटा दो", "# पंक्ति हटाओ", "# लाइन मिटाओ"],
-  whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i"],
-  faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster"],
-  slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower"],
+  whereAmI: ["मैं कहाँ हूँ", "कहाँ हूँ", "मैं कहाँ पर हूँ", "where am i", "मैं किस प्रश्न पर हूँ", "मैं कौन से प्रश्न पर हूँ"],
+  faster: ["तेज़ बोलो", "थोड़ा तेज़ बोलो", "जल्दी बोलो", "speak faster", "faster", "स्पीड बढ़ाओ"],
+  slower: ["धीरे बोलो", "थोड़ा धीरे बोलो", "धीरे धीरे बोलो", "speak slower", "slower", "स्पीड कम करो"],
   replace: [],
   yes: ["हाँ", "हा", "हाँ जी", "जी हाँ", "हाँ जमा करो", "yes", "यस", "haan", "han", "सही", "सही है", "ठीक है"],
   no: ["नहीं", "नही", "ना", "नहीं जी", "no", "नो", "nahi", "nahin", "गलत"],
@@ -79,10 +84,17 @@ export interface CommandMatch {
   canonical?: string; // Hindi phrase to read back when confirming
 }
 
-const NORMALISED: { id: CommandId; variant: string; hasNum: boolean }[] = [];
+/**
+ * One-word phrasings that are also ordinary words in an answer: they run only when said
+ * on their own, never with the "short filler" allowance ("आगे लिखो" is not "next").
+ */
+const ALONE_ONLY = new Set(["आगे", "पीछे", "अगला", "पिछला", "फिर से", "दोबारा"].map(normalizeForMatch));
+
+const NORMALISED: { id: CommandId; variant: string; hasNum: boolean; alone: boolean }[] = [];
 for (const [id, variants] of Object.entries(COMMANDS) as [CommandId, string[]][]) {
   for (const v of variants) {
-    NORMALISED.push({ id, variant: normalizeForMatch(v), hasNum: v.includes("#") });
+    const variant = normalizeForMatch(v);
+    NORMALISED.push({ id, variant, hasNum: v.includes("#"), alone: ALONE_ONLY.has(variant) });
   }
 }
 
@@ -96,18 +108,25 @@ const NEGATIONS = new Set(["मत", "नहीं", "ना", "न", "mat", "no
  * filler phrase, which would delete the last line instead of line 3.
  */
 const LINE_WORDS = new Set(["लाइन", "पंक्ति", "line"].map(normalizeForMatch));
+/**
+ * "आखिरी लाइन हटाओ" holds every word of "आखिरी लाइन" (read it): with a delete word in
+ * what she said, only a command that deletes may match.
+ */
+const DELETE_WORDS = new Set(["हटाओ", "हटा", "मिटाओ", "मिटा", "delete", "डिलीट", "hatao", "attack", "अटैक"].map(normalizeForMatch));
 
 /** Similarity of heard text to one normalised variant, 0..1. */
-function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean): number {
+function score(heardNorm: string, heardWithHash: string, variant: string, hasNum: boolean, alone = false): number {
   const target = hasNum ? heardWithHash : heardNorm;
   const tTokens = target.split(" ");
   const vTokens = variant.split(" ");
   // A negation the command itself does not contain ("नहीं" is the "no" command).
   if (tTokens.some((t) => NEGATIONS.has(t) && !vTokens.includes(t))) return 0;
+  // She said to delete: never read, move or anything else instead.
+  if (tTokens.some((t) => DELETE_WORDS.has(t)) && !vTokens.some((t) => DELETE_WORDS.has(t))) return 0;
   let s = similarity(target, variant);
   // Allow a short filler around the command ("अब प्रश्न दो पढ़ो", "please submit").
   const namesALine = tTokens.some((t) => LINE_WORDS.has(t) && !vTokens.includes(t));
-  if (!namesALine && vTokens.every((t) => tTokens.includes(t)) && tTokens.length <= vTokens.length + 2) {
+  if (!alone && !namesALine && vTokens.every((t) => tTokens.includes(t)) && tTokens.length <= vTokens.length + 2) {
     s = Math.max(s, 0.9);
   }
   return s;
@@ -126,7 +145,7 @@ export function matchCommand(heard: string, only?: CommandId[]): CommandMatch {
   for (const c of NORMALISED) {
     if (only && !only.includes(c.id)) continue;
     if (c.hasNum && n === null) continue;
-    const s = score(heardNorm, rest, c.variant, c.hasNum);
+    const s = score(heardNorm, rest, c.variant, c.hasNum, c.alone);
     if (!best || s > best.s) best = { id: c.id, s, variant: c.variant, hasNum: c.hasNum };
   }
   if (!best) return { id: null, score: 0, decision: "unknown", heard };
