@@ -786,6 +786,44 @@ describe("online and offline recognition", () => {
   });
 });
 
+describe("Sarvam service problems are not 'इंटरनेट गया'", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setClip(null);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("a dictation: audio kept, 'सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।'", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    setClip(CLIP);
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(2000);
+    engine().next = { text: "", confidence: 0, error: "service" };
+    await c.toggle("dictate");
+    setClip(null);
+    expect(spoken().at(-1)).toBe("सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।");
+    expect(spoken().join(" ")).not.toContain("इंटरनेट");
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+    expect(c.snapshot().state.log.some((l) => l.detail.includes("Sarvam service problem: audio kept"))).toBe(true);
+  });
+
+  it("even a short dictation is kept; a command says to try again", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    setClip(new Blob(["x".repeat(3000)]));
+    await c.toggle("dictate");
+    await vi.advanceTimersByTimeAsync(900);
+    engine().next = { text: "", confidence: 0, error: "service" };
+    await c.toggle("dictate");
+    expect(lines(c)).toEqual(["[ऑडियो 1]"]);
+    await c.toggle("command");
+    await vi.advanceTimersByTimeAsync(900);
+    engine().next = { text: "", confidence: 0, error: "service" };
+    await c.toggle("command");
+    expect(spoken().at(-1)).toBe("सर्वम सेवा में दिक्कत है। दोबारा कोशिश कीजिए।");
+  });
+});
+
 describe("Sarvam commands end on silence (no live results to wait for)", () => {
   beforeEach(() => {
     vi.useFakeTimers();

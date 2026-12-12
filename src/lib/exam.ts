@@ -1241,6 +1241,7 @@ export class ExamController {
       const keep =
         audio &&
         (heard.error === "network" ||
+          heard.error === "service" ||
           (heldMs >= KEEP_AUDIO_MIN_MS && (audio.size > KEEP_AUDIO_MIN_BYTES || this.net !== "online")));
       if (heard.error === "not-allowed") beepError();
       if (keep) return this.keepAudioOnly(audio, heard.error);
@@ -1271,8 +1272,14 @@ export class ExamController {
   /** Recognition gave no text: keep her recording as an audio-only line so nothing is lost. */
   private async keepAudioOnly(audio: Blob, error: Heard["error"]) {
     const n = this.state.segments.filter((x) => x.audioOnly).length + 1;
-    const noInternet = error === "network" || (this.net !== "online" && error !== "not-allowed");
-    const why = noInternet ? "no internet" : error === "not-allowed" ? "microphone or speech service blocked" : "not recognised";
+    const noInternet = error === "network" || (this.net !== "online" && error !== "not-allowed" && error !== "service");
+    const why = noInternet
+      ? "no internet"
+      : error === "service"
+        ? "Sarvam service problem"
+        : error === "not-allowed"
+          ? "microphone or speech service blocked"
+          : "not recognised";
     const seg = await this.addSegment([`[ऑडियो ${n}]`], audio, 0, true, `${why}: audio kept`);
     // Kept because the internet was not there: write it later, once it is confirmed.
     if (noInternet) this.lateQueue.push(seg.id);

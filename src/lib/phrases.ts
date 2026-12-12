@@ -34,12 +34,16 @@ export const SAY = {
   audioKeptNotWritten: "आवाज़ सुरक्षित है, पर लिखी नहीं गई। चाहें तो दोबारा बोलिए।",
   audioKeptMicBlocked: "आवाज़ सुरक्षित है, पर लिखी नहीं गई। शिक्षक को बुलाइए।",
   recognitionFailed: "आवाज़ पहचानने में दिक्कत हुई, दोबारा बोलिए।",
+  /** Sarvam failed (key, rate limit, its server) while the internet is fine. */
+  sarvamProblemKept: "सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।",
+  sarvamProblem: "सर्वम सेवा में दिक्कत है। दोबारा कोशिश कीजिए।",
   /**
    * The reply when a hold gave no text, one per cause, so "इंटरनेट गया" is only
    * said when the internet really went. `kept`: her clip was saved as an audio-only line.
    */
-  hearingProblem(error: "network" | "not-allowed" | "no-speech" | "unavailable" | "other" | undefined, kept: boolean): string {
+  hearingProblem(error: "network" | "not-allowed" | "no-speech" | "unavailable" | "service" | "other" | undefined, kept: boolean): string {
     if (error === "network") return kept ? SAY.audioKept : SAY.networkLost;
+    if (error === "service") return kept ? SAY.sarvamProblemKept : SAY.sarvamProblem;
     if (error === "not-allowed") return kept ? SAY.audioKeptMicBlocked : SAY.micBlocked;
     if (kept) return SAY.audioKeptNotWritten;
     return error === "other" || error === "unavailable" ? SAY.recognitionFailed : SAY.nothingHeard;

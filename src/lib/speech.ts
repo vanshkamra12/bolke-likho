@@ -5,7 +5,8 @@ export interface Heard {
   text: string;
   confidence: number; // 0 means "unknown" (Chrome often reports 0)
   // "unavailable": the on-device model is not installed or cannot run.
-  error?: "network" | "not-allowed" | "no-speech" | "unavailable" | "other";
+  // "service": Sarvam itself failed (key, rate limit, its server), not the internet.
+  error?: "network" | "not-allowed" | "no-speech" | "unavailable" | "service" | "other";
 }
 
 export interface Engine {
@@ -529,6 +530,8 @@ export async function sarvamTranscribe(audio: Blob): Promise<SarvamResult> {
     const status = Number(data.status) || undefined;
     return { ok: false, why: status === 401 || status === 403 ? "key-rejected" : "sarvam-error", status };
   }
+  // This server's own limit (too many requests a minute): a service problem, like Sarvam's 429.
+  if (res.status === 429) return { ok: false, why: "sarvam-error", status: 429 };
   return { ok: false, why: "server", status: res.status };
 }
 
@@ -542,9 +545,10 @@ export class SarvamEngine implements Engine {
     if (!audio || audio.size < MIN_CLIP_BYTES) return { text: "", confidence: 0, error: "no-speech" };
     const r = await sarvamTranscribe(audio);
     if (r.ok) return { text: r.text, confidence: 0 };
-    // As before: only "no key on the server" (503) is "other"; every other failure is
-    // treated as the internet gone, so her audio is kept.
-    return { text: "", confidence: 0, error: r.why === "no-key" ? "other" : "network" };
+    // Key, rate-limit and Sarvam server errors are a service problem, not "इंटरनेट गया";
+    // no internet or no answer from this server is "network". Her audio is kept either way.
+    const service = r.why === "key-rejected" || r.why === "no-key" || r.why === "sarvam-error";
+    return { text: "", confidence: 0, error: service ? "service" : "network" };
   }
 
   abort() {}

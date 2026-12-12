@@ -39,7 +39,12 @@ async function recogniseSarvam(blob: Blob, keyterms: string[] | null): Promise<{
   try {
     const headers: Record<string, string> = { "Content-Type": blob.type || "audio/webm", "X-Sarvam-Mode": "verbatim" };
     if (keyterms?.length) headers["X-Keyterms"] = encodeURIComponent(JSON.stringify(keyterms.slice(0, 50)));
-    const r = await fetch("/api/stt", { method: "POST", headers, body: blob });
+    let r = await fetch("/api/stt", { method: "POST", headers, body: blob });
+    // The server allows 30 Sarvam requests a minute: wait when it says so, then go on.
+    for (let tries = 0; r.status === 429 && tries < 10; tries++) {
+      await new Promise((ok) => setTimeout(ok, (Number(r.headers.get("Retry-After")) || 5) * 1000));
+      r = await fetch("/api/stt", { method: "POST", headers, body: blob });
+    }
     const data = await r.json().catch(() => ({}));
     if (!r.ok) return { text: "", error: `${r.status} ${String(data.error ?? "")}`.trim() };
     if (data.mode !== "verbatim" || data.model !== "saaras:v4") return { text: "", error: `server used ${data.model}/${data.mode}` };

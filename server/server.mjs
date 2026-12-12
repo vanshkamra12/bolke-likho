@@ -8,6 +8,8 @@
 //                        Always model saaras:v4. Mode is verbatim unless the
 //                        X-Sarvam-Mode header (verbatim|codemix|transcribe) asks
 //                        otherwise; the exam and the accuracy bench both send "verbatim".
+//                        Only from this page (same origin) or, for scripts, from
+//                        this machine; at most STT_PER_MINUTE requests a minute per IP.
 
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
@@ -25,6 +27,8 @@ const SARVAM_URL = "https://api.sarvam.ai/speech-to-text";
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // one hold is a few hundred KB; this is generous
 const MIN_AUDIO_BYTES = 1000; // smaller than any real clip: a click, not speech
 const MAX_KEYTERMS = 50;
+/** /api/stt requests allowed per client IP in any 60 s, so a stray page or script cannot run up the Sarvam bill. */
+const STT_PER_MINUTE = 30;
 
 const DIST = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "dist");
 const ASSETS = join(DIST, "assets") + sep;
@@ -87,7 +91,47 @@ function parseKeyterms(header) {
   }
 }
 
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+/**
+ * Only this app may use /api/stt: a browser request must come from a page served here
+ * (same origin); a request with no browser headers (curl, a script) only from this machine.
+ */
+function sttAllowed(req) {
+  const site = req.headers["sec-fetch-site"];
+  if (site && site !== "same-origin" && site !== "none") return false;
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      return new URL(origin).host === req.headers.host;
+    } catch {
+      return false;
+    }
+  }
+  return Boolean(site) || LOOPBACK.has(req.socket.remoteAddress);
+}
+
+const sttTimes = new Map(); // client IP -> times of its recent /api/stt requests
+/** Seconds to wait before the next request is allowed, or 0 if it may go now (and is counted). */
+function sttWait(ip, now = Date.now()) {
+  const recent = (sttTimes.get(ip) ?? []).filter((t) => now - t < 60_000);
+  if (recent.length >= STT_PER_MINUTE) {
+    sttTimes.set(ip, recent);
+    return Math.max(1, Math.ceil((recent[0] + 60_000 - now) / 1000));
+  }
+  recent.push(now);
+  sttTimes.set(ip, recent);
+  if (sttTimes.size > 1000) for (const [k, v] of sttTimes) if (!v.some((t) => now - t < 60_000)) sttTimes.delete(k);
+  return 0;
+}
+
 async function handleStt(req, res) {
+  if (!sttAllowed(req)) return sendJson(res, 403, { error: "forbidden", detail: "Only the BolKe Likho page on this server may use /api/stt." });
+  const wait = sttWait(req.socket.remoteAddress ?? "");
+  if (wait) {
+    res.setHeader("Retry-After", String(wait));
+    return sendJson(res, 429, { error: "rate limited", detail: `At most ${STT_PER_MINUTE} requests a minute.` });
+  }
   if (!SARVAM_API_KEY) return sendJson(res, 503, { error: "key not set", detail: "Set SARVAM_API_KEY in .env to use Sarvam." });
   let audio;
   try {

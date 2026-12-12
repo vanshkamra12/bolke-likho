@@ -161,29 +161,41 @@ def check_server():
     """HTTP behaviour of server/server.mjs, with raw paths (no client-side URL clean-up)."""
     target = urlsplit(BASE)
 
-    def get(path, method="GET"):
+    def get(path, method="GET", headers=None):
         conn = http.client.HTTPConnection(target.hostname, target.port or 80, timeout=10)
-        conn.request(method, path)
+        conn.request(method, path, headers=headers or {})
         r = conn.getresponse()
         body = r.read()
         conn.close()
-        return r.status, r.getheader("Content-Type") or "", r.getheader("Cache-Control") or "", body
+        return r.status, r.getheader("Content-Type") or "", r.getheader("Cache-Control") or "", body, r.getheader("Retry-After")
 
-    status, _, _, body = get("/api/health")
+    status, _, _, body, _ = get("/api/health")
     check("GET /api/health", status == 200 and json.loads(body) == {"ok": True}, body)
-    status, _, _, body = get("/api/config")
+    status, _, _, body, _ = get("/api/config")
     check("GET /api/config reports no Sarvam key", status == 200 and json.loads(body).get("sarvam") is False, body)
-    status, _, _, body = get("/api/stt", "POST")
+    status, _, _, body, _ = get("/api/stt", "POST")
     check("POST /api/stt without a key -> 503 key not set", status == 503 and b"key not set" in body, status)
     check("GET /api/stt -> 405", get("/api/stt")[0] == 405)
     check("unknown /api route -> 404 JSON", get("/api/nope")[0] == 404)
+    host = f"{target.hostname}:{target.port}"
+    status, _, _, body, _ = get("/api/stt", "POST", {"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})
+    check("POST /api/stt from another site -> 403", status == 403 and b"forbidden" in body, status)
+    check("POST /api/stt with another Origin only -> 403", get("/api/stt", "POST", {"Origin": "http://evil.example"})[0] == 403)
+    check("POST /api/stt from this page (same origin) is allowed (503: no key)",
+          get("/api/stt", "POST", {"Origin": f"http://{host}", "Sec-Fetch-Site": "same-origin", "Host": host})[0] == 503)
+    # 30 a minute per IP: the requests above counted 2 (the 403s are refused before counting).
+    statuses = [get("/api/stt", "POST")[0] for _ in range(29)]
+    status, _, _, body, retry = get("/api/stt", "POST")
+    check("POST /api/stt: 30 a minute, then 429 with Retry-After",
+          statuses.count(503) == 28 and statuses[-1] == 429 and status == 429 and b"rate limited" in body and retry and 1 <= int(retry) <= 60,
+          [statuses.count(503), statuses[-3:], status, retry])
 
-    status, ctype, cache, html = get("/")
+    status, ctype, cache, html, _ = get("/")
     check("/ is the app as HTML, not cached", status == 200 and ctype.startswith("text/html") and cache == "no-cache", ctype)
     check("client routes fall back to the app", get("/exam")[1].startswith("text/html"))
     script = re.search(rb'src="(/assets/[^"]+\.js)"', html)
     if script:
-        status, ctype, cache, _ = get(script.group(1).decode())
+        status, ctype, cache, _, _ = get(script.group(1).decode())
         check("hashed JS asset: right MIME, cached forever", status == 200 and "javascript" in ctype and "immutable" in cache, ctype)
     check("missing asset -> 404, not the HTML page", get("/assets/missing-0000.js")[0] == 404)
     check("path escaping dist/ -> 403", get("/..%2Fdist-old%2Fx")[0] == 403 and get("/..%2Fpackage.json")[0] == 403)
@@ -1655,8 +1667,18 @@ def main():
         check("Sarvam exam: on failure, the existing message (audio kept)", wait_spoken("इंटरनेट गया, आपकी आवाज़ सुरक्षित है।"), spoken())
         check("Sarvam exam: 'लिख रहा हूँ…' gone after the failure",
               page.locator(".dictation-meter").count() == 0 and "[ऑडियो 1]" in page.inner_text(".answer"), page.inner_text(".answer"))
+        # Sarvam itself failing (its 500, a rejected key, a rate limit) is not "इंटरनेट गया".
+        reset_spoken()
+        page.keyboard.press(" ")
+        page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
+        time.sleep(2.0)
+        page.keyboard.press(" ")
+        answer_held(502, {"error": "sarvam error", "status": 500, "detail": {}})
+        check("Sarvam exam: a Sarvam 500 says 'सर्वम सेवा में दिक्कत है', keeps the audio, not 'इंटरनेट गया'",
+              wait_spoken("सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।") and "इंटरनेट" not in spoken()
+              and "[ऑडियो 2]" in page.inner_text(".answer"), [spoken(), page.inner_text(".answer")])
         check("Sarvam exam: no request carries key terms (the paper has a glossary); all verbatim",
-              len(exam_stt_headers) == 3 and all("x-keyterms" not in h and h.get("x-sarvam-mode") == "verbatim" for h in exam_stt_headers)
+              len(exam_stt_headers) == 4 and all("x-keyterms" not in h and h.get("x-sarvam-mode") == "verbatim" for h in exam_stt_headers)
               and page.evaluate("JSON.parse(localStorage.getItem('bolke-likho:state:v1')).config.glossary.length") > 0,
               [sorted(k for k in h if k.startswith("x-")) for h in exam_stt_headers])
         page.unroute("**/api/config")
