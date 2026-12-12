@@ -116,6 +116,14 @@ const MAX_DICTATE_MS_SARVAM = 28_000;
 const COMMAND_QUIET_MS = 1200;
 /** …or after this long in any case (nothing said, or an engine without live results). */
 const MAX_COMMAND_MS = 8000;
+/**
+ * Sarvam gives no live results, so its commands end on silence instead: COMMAND_QUIET_MS
+ * after the mic level drops, once she has spoken for at least SPEECH_MIN_MS. The level is
+ * read every SILENCE_POLL_MS; the beep's own sound is ignored for SILENCE_GRACE_MS.
+ */
+const SILENCE_POLL_MS = 100;
+const SPEECH_MIN_MS = 300;
+const SILENCE_GRACE_MS = 350;
 /** The key pressed again this soon with nothing heard: she cancelled, so stay silent. */
 const QUICK_TAP_MS = 800;
 /** Said with Enter, this many words matching no command are probably her answer: ask whether to write them. */
@@ -197,6 +205,7 @@ export class ExamController {
   private resultSeen = false;
   private voicedSamples = 0;
   private quietTimer: ReturnType<typeof setTimeout> | undefined;
+  private silenceTimer: ReturnType<typeof setInterval> | undefined;
   /** Replies made while the mic is open; spoken once it closes, never into her answer. */
   private deferred: { text: string; rate?: number }[] = [];
   /** True while a finished hold is being recognised and handled. */
@@ -689,6 +698,8 @@ export class ExamController {
     clearTimeout(this.limitTimer);
     clearTimeout(this.quietTimer);
     clearInterval(this.stuckTimer);
+    clearInterval(this.silenceTimer);
+    this.silenceTimer = undefined;
     this.limitTimer = undefined;
     this.quietTimer = undefined;
     this.stuckTimer = undefined;
@@ -766,7 +777,32 @@ export class ExamController {
     if (this.listening !== kind) return; // ended while the mic was reopening
     this.recorder.start();
     await this.engine.start();
-    if (this.listening === kind) beepListen(); // beep only once the mic is live
+    if (this.listening !== kind) return;
+    beepListen(); // beep only once the mic is live
+    if (kind === "command" && !this.chrome) this.endCommandOnSilence();
+  }
+
+  /**
+   * Sarvam commands: end COMMAND_QUIET_MS after she stops speaking (by the mic level),
+   * once speech was heard. Nothing heard: the MAX_COMMAND_MS cap still ends it.
+   */
+  private endCommandOnSilence() {
+    const from = Date.now() + SILENCE_GRACE_MS;
+    let voicedMs = 0;
+    let lastVoice = 0;
+    clearInterval(this.silenceTimer);
+    this.silenceTimer = setInterval(() => {
+      if (this.listening !== "command") return clearInterval(this.silenceTimer);
+      const now = Date.now();
+      if (now < from) return;
+      if (this.recorder.level() > Math.max(0.04, this.noiseBaseline * 3)) {
+        voicedMs += SILENCE_POLL_MS;
+        lastVoice = now;
+      } else if (voicedMs >= SPEECH_MIN_MS && now - lastVoice >= COMMAND_QUIET_MS) {
+        clearInterval(this.silenceTimer);
+        void this.endListen();
+      }
+    }, SILENCE_POLL_MS);
   }
 
   /**

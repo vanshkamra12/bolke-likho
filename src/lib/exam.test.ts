@@ -786,6 +786,87 @@ describe("online and offline recognition", () => {
   });
 });
 
+describe("Sarvam commands end on silence (no live results to wait for)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    setLevel(0);
+  });
+  afterEach(() => {
+    setLevel(0);
+    vi.useRealTimers();
+  });
+
+  it("ends 1.2 s after she stops speaking, not before", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    await c.toggle("command");
+    await vi.advanceTimersByTimeAsync(1000); // silence before she starts: keeps listening
+    expect(c.snapshot().listening).toBe("command");
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(800); // speaking
+    setLevel(0);
+    engine().next = { text: "अगला प्रश्न", confidence: 0 };
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(c.snapshot().listening).toBe("command"); // a 1 s pause: still hers
+    await vi.advanceTimersByTimeAsync(400);
+    expect(c.snapshot().listening).toBeNull();
+    expect(engine().stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("a short pause mid-command does not end it; the 8 s cap still applies with no speech", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    await c.toggle("command");
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(900);
+    setLevel(0);
+    await vi.advanceTimersByTimeAsync(700);
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(c.snapshot().listening).toBe("command");
+    setLevel(0);
+    await vi.advanceTimersByTimeAsync(1300);
+    expect(c.snapshot().listening).toBeNull();
+
+    const quiet = new ExamController(makeState({ engine: "sarvam" }));
+    await quiet.toggle("command");
+    await vi.advanceTimersByTimeAsync(7900);
+    expect(quiet.snapshot().listening).toBe("command");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(quiet.snapshot().listening).toBeNull();
+  });
+
+  it("a click (under 0.3 s of sound) does not count as speech", async () => {
+    const c = new ExamController(makeState({ engine: "sarvam" }));
+    await c.toggle("command");
+    await vi.advanceTimersByTimeAsync(500);
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(100);
+    setLevel(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(c.snapshot().listening).toBe("command");
+    await c.toggle("command");
+  });
+
+  it("dictation with Sarvam, and Chrome commands, are unchanged", async () => {
+    const d = new ExamController(makeState({ engine: "sarvam" }));
+    await d.toggle("dictate");
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(800);
+    setLevel(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(d.snapshot().listening).toBe("dictate");
+    await d.toggle("dictate");
+    const w = new ExamController(makeState());
+    await w.toggle("command");
+    setLevel(0.2);
+    await vi.advanceTimersByTimeAsync(800);
+    setLevel(0);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(w.snapshot().listening).toBe("command"); // Chrome's commands end on its final result instead
+    await w.toggle("command");
+  });
+});
+
 describe("screen: 'लिख रहा हूँ…' while Sarvam writes (display only)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
