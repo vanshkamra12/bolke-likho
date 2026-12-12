@@ -24,6 +24,12 @@ describe("saved state", () => {
     expect(parseSavedState(JSON.stringify(good))).toEqual(good);
   });
 
+  it("keeps closed-app gaps, dropping damaged ones", () => {
+    const gaps = [{ from: 10, to: 20 }, { from: "x", to: 3 }, null];
+    expect(parseSavedState(JSON.stringify({ ...good, closedGaps: gaps }))?.closedGaps).toEqual([{ from: 10, to: 20 }]);
+    expect(parseSavedState(JSON.stringify({ ...good, closedGaps: "bad" }))).toEqual(good);
+  });
+
   it("fills in a missing alert list", () => {
     const { announced: _, ...old } = good;
     expect(parseSavedState(JSON.stringify(old))?.announced).toEqual([]);
@@ -71,6 +77,17 @@ describe("whether the result left the app", () => {
     markExported(a, "print"); // printing after a download keeps "file"
     expect(exportedAs(a)).toBe("file");
     expect(exportedAs(exam(200))).toBeNull(); // the next student's exam starts unsaved
+    delete g.localStorage;
+  });
+
+  it("the last time the exam page was open belongs to one exam only", async () => {
+    g.localStorage = stub;
+    const { lastAlive, markAlive } = await import("./storage");
+    const a = { ...good, startedAt: 300 } as any;
+    expect(lastAlive(a)).toBeNull();
+    markAlive(a, 1234);
+    expect(lastAlive(a)).toBe(1234);
+    expect(lastAlive({ ...good, startedAt: 400 } as any)).toBeNull();
     delete g.localStorage;
   });
 });

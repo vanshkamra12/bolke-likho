@@ -46,7 +46,32 @@ export function parseSavedState(raw: string | null): ExamState | null {
     v.segments.every((s: any) => isStr(s?.id) && Number.isInteger(s.q) && Array.isArray(s.words) && s.words.every(isStr) && Array.isArray(s.flags)) &&
     Array.isArray(v.log);
   if (!ok) return null;
-  return { ...v, announced: Array.isArray(v.announced) ? v.announced : [] } as ExamState;
+  const state = { ...v, announced: Array.isArray(v.announced) ? v.announced : [] } as ExamState;
+  if (Array.isArray(v.closedGaps)) state.closedGaps = v.closedGaps.filter((g: any) => Number.isFinite(g?.from) && Number.isFinite(g?.to));
+  else delete state.closedGaps;
+  return state;
+}
+
+/** When the exam page was last seen open (written every second while the exam runs, and on
+ * closing). Kept apart from the exam state so it is not rewritten every second. */
+const ALIVE_KEY = "bolke-likho:alive:v1";
+
+export function markAlive(state: ExamState, t = Date.now()) {
+  try {
+    localStorage.setItem(ALIVE_KEY, JSON.stringify({ id: examId(state), t }));
+  } catch {
+    /* storage blocked: a gap after a reload is then not recorded */
+  }
+}
+
+/** When this exam's page was last seen open, or null if unknown. */
+export function lastAlive(state: ExamState): number | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(ALIVE_KEY) ?? "null");
+    return v?.id === examId(state) && Number.isFinite(v.t) ? v.t : null;
+  } catch {
+    return null;
+  }
 }
 
 export type ExportKind = "file" | "print";

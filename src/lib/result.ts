@@ -7,6 +7,7 @@
 // it. It shows whether a file matches what was submitted; it is not a seal and
 // does not show who changed what.
 import type { ExamState, Segment } from "../types";
+import { gapText } from "./clock";
 
 /** Segments in paper order (by question, then as dictated), numbered within each question. */
 export function audioList(live: Segment[]): { seg: Segment; line: number }[] {
@@ -147,6 +148,13 @@ export async function buildResult(state: ExamState, loadAudio: (id: string) => P
     .map((l) => `<tr><td>${esc(new Date(l.t).toLocaleTimeString("en-IN"))}</td><td>${esc(l.kind)}</td><td lang="hi">${esc(l.detail)}</td></tr>`)
     .join("");
 
+  // Shown for the reader; the same gaps are log entries, so they are in the result code.
+  const gaps = state.closedGaps?.length
+    ? `<tr class="closed-gaps"><th>App closed</th><td colspan="3">${state.closedGaps
+        .map((g) => `${esc(gapText(g, "en"))} · <span lang="hi">${esc(gapText(g, "hi"))}</span>`)
+        .join("; ")}. The timer kept running.</td></tr>`
+    : "";
+
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Answer script: ${esc(config.studentName)} · ${esc(config.testTitle)} · ${esc(code)}</title>
@@ -167,7 +175,7 @@ table.t{border-collapse:collapse;width:100%;font-size:14px}table.t td,table.t th
 <h1 lang="hi">उत्तर पुस्तिका · Answer script</h1>
 <table class="meta"><tr><th>Student</th><td lang="hi">${esc(config.studentName)}</td><th>Roll no.</th><td>${esc(config.rollNo || "—")}</td></tr>
 <tr><th>Test</th><td>${esc(config.testTitle)}</td><th>Time limit</th><td>${esc(config.minutes)} min</td></tr>
-<tr><th>Started</th><td>${esc(time(state.startedAt))}</td><th>Submitted</th><td>${esc(time(state.submittedAt))}</td></tr></table>
+<tr><th>Started</th><td>${esc(time(state.startedAt))}</td><th>Submitted</th><td>${esc(time(state.submittedAt))}</td></tr>${gaps}</table>
 <p>Result code (write it on the attendance sheet):<br><span class="code" id="result-code">${esc(code)}</span></p>
 ${answered}
 <section class="how"><h2>How this answer was produced</h2>

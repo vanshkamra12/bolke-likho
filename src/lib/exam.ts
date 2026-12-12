@@ -13,7 +13,7 @@ import {
   type FlagRef,
   type PhraseHit,
 } from "./answer";
-import { dueMinuteAlert, passedAlerts, remainingSeconds } from "./clock";
+import { type ClosedGap, dueMinuteAlert, gapText, passedAlerts, remainingSeconds } from "./clock";
 import {
   bareLineNumber,
   parseReplace,
@@ -39,7 +39,7 @@ import {
   type Engine,
   type Heard,
 } from "./speech";
-import { loadAudio, saveAudio, saveState } from "./storage";
+import { lastAlive, loadAudio, markAlive, saveAudio, saveState } from "./storage";
 import { archiveResult, countResults } from "./archive";
 import { applySpokenPunctuation, bareWord, digitsToHindiWords, extractNumber, hasDigit, isMostlyEnglish, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 import {
@@ -98,7 +98,14 @@ export interface Snapshot {
   transcribing: boolean;
   /** After submit: the result file in the laptop's results archive (count: results now kept). */
   archive: { status: "saving" } | { status: "saved"; count: number } | { status: "failed" } | null;
+  /** The page was closed or reloaded mid-exam: shown to the teacher for a minute after reopening. */
+  closedGap: ClosedGap | null;
 }
+
+/** A closed page shorter than this is not recorded (the open-page time is saved once a second). */
+const GAP_MIN_MS = 2000;
+/** The teacher's note about the gap stays on the exam screen this long. */
+const GAP_NOTICE_MS = 60_000;
 
 /** Commands that make sense before "परीक्षा शुरू करो". */
 const BEFORE_START: CommandId[] = ["start", "help", "repeat", "time", "whereAmI", "faster", "slower"];
@@ -218,6 +225,9 @@ export class ExamController {
   private heardUnclear = "";
   private lastSpoken = "";
   private needsResume = false;
+  private resumed = false;
+  private closedGap: ClosedGap | null = null;
+  private gapTimer: ReturnType<typeof setTimeout> | undefined;
 
   private pending: Pending | null = null;
   private unclearReplies = 0;
@@ -259,6 +269,7 @@ export class ExamController {
     // her first key press. That applies to a "ready" exam too: the greeting waits
     // for that key press, because before it she would hear nothing.
     this.needsResume = Boolean(opts.resumed && (state.status === "running" || state.status === "ready"));
+    this.resumed = Boolean(opts.resumed);
   }
 
   // ---- subscription and state -------------------------------------------------
@@ -283,6 +294,7 @@ export class ExamController {
       voiceMissing: this.voiceMissing,
       transcribing: this.transcribing,
       archive: this.archive,
+      closedGap: this.closedGap,
     };
   }
 
@@ -331,8 +343,10 @@ export class ExamController {
 
   /** Called once the exam screen is open (after the teacher's click unlocked audio). */
   async open() {
+    this.recordClosedGap();
     // The timer runs even if the mic fails, so the clock never silently stops.
     this.timer = window.setInterval(() => this.tick(), 1000);
+    window.addEventListener("pagehide", this.onPageHide);
     // After a reload Setup never ran, so pick the Hindi voice here. Without one the
     // app stays silent rather than read Hindi with an English voice: tell the teacher.
     void loadVoices().then((v) => {
@@ -645,6 +659,8 @@ export class ExamController {
   dispose() {
     this.disposed = true;
     window.clearInterval(this.timer);
+    clearTimeout(this.gapTimer);
+    window.removeEventListener("pagehide", this.onPageHide);
     window.removeEventListener("online", this.onNetwork);
     window.removeEventListener("offline", this.onNetwork);
     this.clearListenTimers();
@@ -653,6 +669,34 @@ export class ExamController {
     this.stopProbe();
     this.recorder.close(); // release the mic (the browser's "in use" dot goes away)
     stopSpeaking();
+  }
+
+  /** Closing the page: note when, so the gap is exact when it reopens. */
+  private onPageHide = () => {
+    if (this.state.status === "running") markAlive(this.state);
+  };
+
+  /**
+   * Reopened mid-exam: record how long the page was closed, in the log (so in the
+   * result file and its code) and in the answer script. The timer is not changed:
+   * it counts from the start, so the closed time was exam time.
+   */
+  private recordClosedGap() {
+    if (!this.resumed || this.state.status !== "running") return;
+    this.resumed = false;
+    const from = lastAlive(this.state);
+    const to = Date.now();
+    markAlive(this.state, to);
+    if (from === null || to - from < GAP_MIN_MS) return;
+    const gap = { from, to };
+    this.state.closedGaps = [...(this.state.closedGaps ?? []), gap];
+    this.log("system", `${gapText(gap, "en")} · ${gapText(gap, "hi")}. The timer kept running.`);
+    this.closedGap = gap;
+    this.gapTimer = setTimeout(() => {
+      this.closedGap = null;
+      this.emit();
+    }, GAP_NOTICE_MS);
+    this.commit();
   }
 
   /** First key press after a reload: unlock audio and tell her where she is. */
@@ -1565,6 +1609,7 @@ export class ExamController {
   private tick() {
     const s = this.state;
     if (s.status !== "running") return;
+    markAlive(s);
     const sec = this.remainingSec();
     this.emit();
     if (sec <= 0) return this.onTimeUp();

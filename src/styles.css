@@ -129,6 +129,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   color: var(--margin-red); font-weight: 700; transform: rotate(-2deg); -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 .banner.voice-missing { background: #5c0000; color: #fff; border: 2px solid #ff8a80; font-family: var(--sans); font-size: 17px; }
+.banner.gap-notice { font-family: var(--sans); font-size: 17px; }
 .banner.voice-stuck { background: #5c0000; color: #fff; border: 2px solid #ff8a80; font-family: var(--sans); font-size: 20px; }
 /* Another tab has the exam: on top of every screen, light or dark. */
 .banner.other-tab { background: #5c0000; color: #fff; border-radius: 0; font-family: var(--sans); font-size: 22px; padding: 16px 24px; }

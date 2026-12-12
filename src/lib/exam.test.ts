@@ -21,6 +21,8 @@ vi.mock("./storage", () => ({
   saveAudio: vi.fn(() => Promise.resolve(true)),
   saveState: vi.fn(),
   loadAudio: vi.fn(async () => new Blob(["kept clip"])),
+  markAlive: vi.fn(),
+  lastAlive: vi.fn(() => null),
 }));
 vi.mock("./speech", () => {
   class FakeEngine {
@@ -78,6 +80,7 @@ vi.mock("./speech", () => {
 import { ExamController } from "./exam";
 import * as speech from "./speech";
 import * as voice from "./voice";
+import * as storage from "./storage";
 
 type Fake = {
   next: { text: string; confidence: number; error?: string };
@@ -1266,3 +1269,83 @@ describe("every dictated line keeps its recording", () => {
   });
 });
 
+
+describe("closed or reloaded mid-exam: the gap is recorded, the timer is not changed", () => {
+  const w = globalThis as any;
+  let hadWindow = false;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 12, 10, 16, 0));
+    vi.clearAllMocks();
+    hadWindow = "window" in w;
+    if (!hadWindow) w.window = { setInterval, clearInterval, addEventListener() {}, removeEventListener() {} };
+  });
+  afterEach(() => {
+    if (!hadWindow) delete w.window;
+    vi.useRealTimers();
+  });
+  const startedAt = () => new Date(2026, 11, 12, 10, 10, 0).getTime();
+  const closedAt = () => new Date(2026, 11, 12, 10, 14, 0).getTime();
+
+  it("logs 'App closed 10:14–10:16 (2 min)', keeps it for the script, shows it to the teacher for a minute", async () => {
+    vi.mocked(storage.lastAlive).mockReturnValue(closedAt());
+    const state = { ...makeState(), startedAt: startedAt() };
+    const c = new ExamController(state, { resumed: true });
+    const before = c.snapshot().remainingSec;
+    await c.open();
+    const s = c.snapshot();
+    expect(s.state.log.map((l) => l.detail)).toContain(
+      "App closed 10:14–10:16 (2 min) · ऐप बंद रहा: 10:14–10:16 (2 मिनट). The timer kept running.",
+    );
+    expect(s.state.closedGaps).toEqual([{ from: closedAt(), to: Date.now() }]);
+    expect(s.closedGap).toEqual({ from: closedAt(), to: Date.now() });
+    // The timer counts from the start as before: the closed time was exam time.
+    expect(s.remainingSec).toBe(before);
+    expect(s.state.startedAt).toBe(startedAt());
+    expect(storage.markAlive).toHaveBeenCalledWith(expect.objectContaining({ startedAt: startedAt() }), Date.now());
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(c.snapshot().closedGap).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(c.snapshot().closedGap).toBeNull(); // shown once, for a minute
+    expect(c.snapshot().state.closedGaps).toHaveLength(1); // still in the script
+    c.dispose();
+  });
+
+  it("a second close adds a second gap; while open, the time is saved every second", async () => {
+    vi.mocked(storage.lastAlive).mockReturnValue(closedAt());
+    const state = { ...makeState(), startedAt: startedAt(), closedGaps: [{ from: 1, to: 2 }] };
+    const c = new ExamController(state, { resumed: true });
+    await c.open();
+    expect(c.snapshot().state.closedGaps).toHaveLength(2);
+    vi.mocked(storage.markAlive).mockClear();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(vi.mocked(storage.markAlive).mock.calls.length).toBeGreaterThanOrEqual(3);
+    c.dispose();
+  });
+
+  it("not recorded: a fresh start, an exam not yet started, under 2 s, or no saved time", async () => {
+    vi.mocked(storage.lastAlive).mockReturnValue(closedAt());
+    const fresh = new ExamController({ ...makeState(), startedAt: startedAt() });
+    await fresh.open();
+    expect(fresh.snapshot().state.closedGaps).toBeUndefined();
+    fresh.dispose();
+
+    const ready = new ExamController({ ...makeState(), status: "ready", startedAt: undefined }, { resumed: true });
+    await ready.open();
+    expect(ready.snapshot().state.closedGaps).toBeUndefined();
+    ready.dispose();
+
+    vi.mocked(storage.lastAlive).mockReturnValue(Date.now() - 1500);
+    const quick = new ExamController({ ...makeState(), startedAt: startedAt() }, { resumed: true });
+    await quick.open();
+    expect(quick.snapshot().state.closedGaps).toBeUndefined();
+    expect(quick.snapshot().closedGap).toBeNull();
+    quick.dispose();
+
+    vi.mocked(storage.lastAlive).mockReturnValue(null);
+    const unknown = new ExamController({ ...makeState(), startedAt: startedAt() }, { resumed: true });
+    await unknown.open();
+    expect(unknown.snapshot().state.log.some((l) => l.detail.startsWith("App closed"))).toBe(false);
+    unknown.dispose();
+  });
+});

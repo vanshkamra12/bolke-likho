@@ -7,6 +7,7 @@ import { onVoiceStuck, stopSpeaking, voiceStuck } from "../lib/voice";
 import { useResultCode } from "./Script";
 import { captionFor } from "../lib/captions";
 import { loadCaptions } from "../lib/storage";
+import { gapText } from "../lib/clock";
 
 /**
  * The exam keys. Space (by `code` or `key`: some layouts report only one) starts
@@ -161,7 +162,7 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         <SrLive />
       </div>
     );
-  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing, transcribing, archive } =
+  const { state, listening, interim, lastSpoken, remainingSec, needsResume, waitingFor, heardUnclear, connection, voiceMissing, transcribing, archive, closedGap } =
     snap;
   const q = state.config.questions.find((x) => x.n === state.current);
   const segs = state.segments.filter((s) => s.q === state.current && !s.deleted);
@@ -214,6 +215,12 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
         {stuck && (
           <div className="banner voice-stuck" role="alert">
             Chrome's voice has stopped. Answers are still saved. Quit Chrome (Cmd+Q on Mac, Alt+F4 on Windows) and reopen this page.
+          </div>
+        )}
+        {closedGap && (
+          <div className="banner gap-notice">
+            Teacher: {gapText(closedGap, "en")}. The timer kept running; this is in the log and the answer script.{" "}
+            <span lang="hi">· {gapText(closedGap, "hi")}</span>
           </div>
         )}
         {needsResume && <div className="banner">Press Space (or any key) to continue the exam · जारी रखने के लिए स्पेस दबाएँ</div>}

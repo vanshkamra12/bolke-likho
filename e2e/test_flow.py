@@ -806,6 +806,31 @@ def main():
         check("mic indicator idle after resume", "सुन रहा है" not in page.inner_text(".mic"))
         check("answers survived the reload", "क्लोरोफिल" in txt and "1857" in txt, txt)
 
+        print("Close the page and reopen it")
+        def timer_sec():
+            mm, ss = page.inner_text(".timer").split(":")
+            return int(mm) * 60 + int(ss)
+        time.sleep(1.2)  # the open-page time is saved every second
+        before_close = timer_sec()
+        page.close()
+        time.sleep(4)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE)
+        page.wait_for_selector("text=to continue the exam")
+        page.wait_for_selector(".gap-notice", timeout=5000)
+        notice = page.inner_text(".gap-notice")
+        m = re.search(r"App closed (\d\d:\d\d)–(\d\d:\d\d) \((\d+) s\)", notice)
+        check("reopened: the teacher sees 'App closed HH:MM–HH:MM (N s)'", m is not None and 4 <= int(m.group(3)) <= 8, notice)
+        check("…with the Hindi line and 'the timer kept running'",
+              "ऐप बंद रहा:" in notice and "The timer kept running" in notice, notice)
+        gap_en = m.group(0) if m else "App closed"
+        after_open = timer_sec()
+        check("the timer was not paused: it lost the closed time", before_close - after_open >= 4, [before_close, after_open])
+        reset_spoken()
+        page.keyboard.press("a")
+        check("reopened: resume tells her where she is", wait_spoken("परीक्षा जारी: प्रश्न 1"), spoken())
+
         print("Submit")
         command("उत्तर जमा करो", "2 प्रश्नों के उत्तर, प्रश्न 3 खाली")
         command("बाद में", "जमा करूँ? हाँ या नहीं")  # unclear reply: asked again
@@ -861,6 +886,12 @@ def main():
         check("result file opened alone: a clip plays in Chrome", played == "played", played)
         rpage.close()
         script = page.inner_text(".paper")
+        check("result file: the closed-app gap, next to the times and in the log",
+              f'<tr class="closed-gaps"><th>App closed</th><td colspan="3">{gap_en}' in html
+              and f"{gap_en} · ऐप बंद रहा:" in html, gap_en)
+        check("script: the closed-app gap next to the times and in the log",
+              f"APP CLOSED\t{gap_en}" in page.inner_text(".paper .meta") and f"{gap_en} · ऐप बंद रहा:" in page.inner_text("table.log"),
+              page.inner_text(".paper .meta"))
         check("script has Q2 answer verbatim", "1857 में मंगल पांडे ने विद्रोह शुरू किया।" in script, script[:300])
         check("restored segment is in the script", "दूसरा कारण चर्बी वाले कारतूस थे" in script)
         check("glossary word confirmed by student", "क्लोरोफिल" in script and "क्लोरोफ़ील" not in script)

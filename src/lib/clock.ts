@@ -27,3 +27,23 @@ export function dueMinuteAlert(sec: number, examMinutes: number, announced: numb
 export function passedAlerts(sec: number, announced: number[]): number[] {
   return [...new Set([...announced, ...ALERT_MINUTES.filter((m) => sec <= m * 60)])];
 }
+
+/** A time the exam page was closed (or reloaded) while the exam was running. */
+export interface ClosedGap {
+  from: number;
+  to: number;
+}
+
+const hhmm = (t: number) => {
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/** "ऐप बंद रहा: 10:14–10:16 (2 मिनट)" / "App closed 10:14–10:16 (2 min)". Under a minute: in seconds. */
+export function gapText(g: ClosedGap, lang: "hi" | "en"): string {
+  const ms = Math.max(0, g.to - g.from);
+  const n = ms < 60_000 ? Math.max(1, Math.round(ms / 1000)) : Math.round(ms / 60_000);
+  const unit = ms < 60_000 ? (lang === "hi" ? "सेकंड" : "s") : lang === "hi" ? "मिनट" : "min";
+  const span = `${hhmm(g.from)}–${hhmm(g.to)} (${n} ${unit})`;
+  return lang === "hi" ? `ऐप बंद रहा: ${span}` : `App closed ${span}`;
+}

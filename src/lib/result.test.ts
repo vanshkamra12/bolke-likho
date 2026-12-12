@@ -180,3 +180,19 @@ describe("result file: user-entered text can never become markup", () => {
   });
 });
 
+
+describe("result file: times the app was closed", () => {
+  it("lists each gap next to the start and submit times; the gap's log entry is in the code", async () => {
+    const from = new Date(2026, 11, 12, 10, 14).getTime();
+    const to = new Date(2026, 11, 12, 10, 16).getTime();
+    const detail = "App closed 10:14–10:16 (2 min) · ऐप बंद रहा: 10:14–10:16 (2 मिनट). The timer kept running.";
+    const withGap = { ...exam(), closedGaps: [{ from, to }], log: [...exam().log, { t: to, kind: "system" as const, detail }] };
+    const r = await buildResult(withGap, load);
+    expect(r.html).toContain(
+      '<tr class="closed-gaps"><th>App closed</th><td colspan="3">App closed 10:14–10:16 (2 min) · <span lang="hi">ऐप बंद रहा: 10:14–10:16 (2 मिनट)</span>. The timer kept running.</td></tr>',
+    );
+    expect(r.html).toContain(detail);
+    expect(r.code).not.toBe((await buildResult(exam(), load)).code);
+    expect((await buildResult(exam(), load)).html).not.toContain("closed-gaps");
+  });
+});

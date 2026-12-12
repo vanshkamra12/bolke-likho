@@ -67,4 +67,6 @@ export interface ExamState {
   startedAt?: number;
   submittedAt?: number;
   announced: number[]; // minutes-left alerts already spoken
+  /** Times the page was closed or reloaded while the exam ran (the timer kept running). */
+  closedGaps?: { from: number; to: number }[];
 }

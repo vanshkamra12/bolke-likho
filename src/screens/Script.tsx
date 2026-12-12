@@ -5,6 +5,7 @@ import type { ExamState } from "../types";
 import { audioList, buildResult, editNote, scriptText } from "../lib/result";
 import { exportedAs, loadAudio, markExported, type ExportKind } from "../lib/storage";
 import { archiveResult } from "../lib/archive";
+import { gapText } from "../lib/clock";
 
 const fmtTime = (t?: number) => (t ? new Date(t).toLocaleString("en-IN") : "—");
 /** Minutes taken, with "under 1 min" rather than "0 min" for a very short test. */
@@ -181,6 +182,20 @@ export default function Script({ state, onNewTest }: { state: ExamState; onNewTe
               <th scope="row">Written by</th>
               <td>Student by voice (BolKe Likho, verbatim)</td>
             </tr>
+            {state.closedGaps?.length ? (
+              <tr className="closed-gaps">
+                <th scope="row">App closed</th>
+                <td colSpan={3}>
+                  {state.closedGaps.map((g, i) => (
+                    <span key={i}>
+                      {i > 0 && "; "}
+                      {gapText(g, "en")} · <span lang="hi">{gapText(g, "hi")}</span>
+                    </span>
+                  ))}
+                  . The timer kept running.
+                </td>
+              </tr>
+            ) : null}
           </tbody>
         </table>
 
