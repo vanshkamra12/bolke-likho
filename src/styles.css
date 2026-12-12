@@ -245,7 +245,7 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   display: flex; flex-direction: column; gap: 20px; font-family: var(--deva);
   transition: box-shadow 0.12s;
 }
-.exam.is-dictate { box-shadow: inset 0 0 0 10px var(--dictate); }
+.exam.is-dictate { box-shadow: inset 0 0 0 6px var(--dictate); }
 .exam.is-command { box-shadow: inset 0 0 0 10px var(--command); }
 .exam :focus-visible { outline: 3px solid var(--haldi); outline-offset: 3px; }
 /* The role="application" area: everything but the teacher's footer. */
@@ -288,12 +288,14 @@ input[aria-invalid="true"] { border-color: var(--bad); }
   @keyframes pulse { 50% { opacity: 0.35; } }
 }
 
-/* While she dictates: a big live level bar and a running time; "लिख रहा हूँ…" while Sarvam writes. */
+/* While she dictates: the time at the right of the mic bar, the sound level as a 4px line on its bottom edge. */
+.mic { position: relative; overflow: hidden; }
+.mic-time { margin-left: auto; font-family: var(--sans); font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mic-level { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(0, 0, 0, 0.18); }
+.mic-level-fill { display: block; width: 0; height: 100%; background: #000; }
+/* "लिख रहा हूँ…" while Sarvam writes her answer. */
 .dictation-meter { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
 .dm-text { font-size: 36px; font-weight: 700; color: #fff; white-space: nowrap; }
-.dm-time { font-family: var(--sans); font-variant-numeric: tabular-nums; }
-.dm-track { flex: 1 1 320px; height: 44px; background: #000; border: 3px solid #f2f2f2; border-radius: var(--radius); overflow: hidden; }
-.dm-fill { width: 0; height: 100%; background: var(--dictate); }
 
 /* The question card: solid yellow, black text. */
 .question { background: var(--yellow); color: #000; border-radius: 12px; box-shadow: none; padding: 18px 28px 24px; }

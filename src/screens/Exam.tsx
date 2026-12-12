@@ -232,6 +232,8 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
                   {listening === "dictate" ? "उत्तर सुन रहा है" : "आदेश सुन रहा है"}
                 </span>
                 <span className="mic-en">{listening === "dictate" ? "Dictating · Space to stop" : "Command"}</span>
+                {/* Low-vision mirror only (the whole row is aria-hidden): screen-reader users hear the beeps and replies. */}
+                {listening === "dictate" && <DictationMeter level={() => ctrlRef.current?.micLevel() ?? 0} />}
               </>
             ) : (
               <span className="mic-idle">
@@ -249,8 +251,6 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             </div>
           )}
         </div>
-        {/* Low-vision mirror only: screen-reader users already hear the beeps and replies. */}
-        {listening === "dictate" && <DictationMeter level={() => ctrlRef.current?.micLevel() ?? 0} />}
         {transcribing && !listening && (
           <div className="dictation-meter writing" aria-hidden>
             <span className="dm-text" lang="hi">
@@ -365,9 +365,9 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
   );
 }
 
-/** While she dictates: a live sound-level bar and "सुन रहा हूँ… m:ss". */
+/** Inside the mic bar while she dictates: the time so far at the right, and the sound level as a thin line along its bottom edge. */
 function DictationMeter({ level }: { level: () => number }) {
-  const barRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLSpanElement>(null);
   const [secs, setSecs] = useState(0);
   useEffect(() => {
     const t0 = Date.now();
@@ -389,14 +389,12 @@ function DictationMeter({ level }: { level: () => number }) {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="dictation-meter" aria-hidden>
-      <span className="dm-text" lang="hi">
-        सुन रहा हूँ… <span className="dm-time">{`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`}</span>
+    <>
+      <span className="mic-time">{`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`}</span>
+      <span className="mic-level" aria-hidden>
+        <span className="mic-level-fill" ref={barRef} />
       </span>
-      <div className="dm-track">
-        <div className="dm-fill" ref={barRef} />
-      </div>
-    </div>
+    </>
   );
 }
 

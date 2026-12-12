@@ -267,13 +267,19 @@ def main():
             )
 
         def meter_state():
-            return page.evaluate("""() => { const m = document.querySelector('.dictation-meter:not(.writing)');
-                return m && { hidden: m.getAttribute('aria-hidden'), text: m.textContent, max: window.__meterMax || 0 }; }""")
+            # The timer and the 4px level line sit inside the green mic bar (aria-hidden row).
+            return page.evaluate("""() => { const t = document.querySelector('.mic .mic-time'); if (!t) return null;
+                const bar = t.closest('.mic'), line = bar.querySelector('.mic-level');
+                const b = bar.getBoundingClientRect(), l = line.getBoundingClientRect(), tr = t.getBoundingClientRect();
+                return { hidden: t.closest('[aria-hidden]')?.getAttribute('aria-hidden'), text: t.textContent, max: window.__meterMax || 0,
+                         dictating: bar.classList.contains('dictate'), lineH: l.height, lineAtBottom: Math.abs(l.bottom - b.bottom) <= 2.5,
+                         lineFullWidth: l.width >= b.width - 6, timeAtRight: b.right - tr.right < 60,
+                         oldRow: !!document.querySelector('.dictation-meter:not(.writing), .dm-track') }; }""")
 
         def watch_meter():
             # The bar's widest point during this hold (its width is set every frame).
             page.evaluate("""() => { window.__meterMax = 0; clearInterval(window.__meterTimer);
-                window.__meterTimer = setInterval(() => { const f = document.querySelector('.dm-fill');
+                window.__meterTimer = setInterval(() => { const f = document.querySelector('.mic-level-fill');
                 if (f) window.__meterMax = Math.max(window.__meterMax, parseFloat(f.style.width) || 0); }, 30); }""")
 
         def command(text, expect):
@@ -493,33 +499,39 @@ def main():
         command("मत हटाओ", "समझ नहीं आया")
         check("'मत हटाओ' deletes nothing", page.inner_text(".answer") == before)
 
-        # The dictation meter (display only, aria-hidden): a live level bar and
-        # "सुन रहा हूँ… m:ss" from Space to Space.
+        # The dictation meter (display only, aria-hidden): the time at the right of the
+        # mic bar and a 4px level line along its bottom edge, from Space to Space.
         reset_spoken()
-        check("meter: not shown before dictating", page.locator(".dictation-meter").count() == 0)
+        check("meter: not shown before dictating", page.locator(".mic-time, .mic-level").count() == 0)
         say_next("मीटर के साथ बोला वाक्य")
         watch_meter()
         page.keyboard.press(" ")
-        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
         first = meter_state()
         time.sleep(2.3)
         later = meter_state()
-        check("meter: starts on Space at 0:00, aria-hidden", first and "सुन रहा हूँ… 0:0" in first["text"] and first["hidden"] == "true", first)
+        check("meter: starts on Space at 0:00, inside the green mic bar, aria-hidden",
+              first and first["text"].startswith("0:0") and first["dictating"] and first["hidden"] == "true", first)
+        check("meter: time at the bar's right; level a 4px full-width line on its bottom edge; no separate meter row",
+              first and first["timeAtRight"] and first["lineH"] == 4 and first["lineAtBottom"] and first["lineFullWidth"] and not first["oldRow"], first)
+        check("meter: the dictating border around the screen is 6px",
+              page.evaluate("getComputedStyle(document.querySelector('.exam')).boxShadow").replace(" inset", "").endswith("0px 0px 0px 6px"),
+              page.evaluate("getComputedStyle(document.querySelector('.exam')).boxShadow"))
         check("meter: the timer runs (0:02 after 2 s)", later and "0:02" in later["text"], later)
         check("meter: the level bar moves with the microphone", later and later["max"] > 1, later)
         page.keyboard.press(" ")
         check("meter: Space stops it and the answer is written", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
-        check("meter: gone after Space, no 'लिख रहा हूँ' with Chrome", page.locator(".dictation-meter").count() == 0)
+        check("meter: gone after Space, no 'लिख रहा हूँ' with Chrome", page.locator(".mic-time, .mic-level, .dictation-meter").count() == 0)
         command("इसे हटाओ", "हटा दिया: मीटर के साथ")
         # A hold that ends in a recognition error: the meter stops with it.
         page.evaluate("window.__speechError = 'other'")
         reset_spoken()
         page.keyboard.press(" ")
-        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
         time.sleep(1.0)
         page.keyboard.press(" ")
         check("meter: an error hold gives the error message", wait_spoken("आवाज़ पहचानने में दिक्कत हुई"), spoken())
-        check("meter: gone after the error", page.locator(".dictation-meter").count() == 0)
+        check("meter: gone after the error", page.locator(".mic-time, .mic-level, .dictation-meter").count() == 0)
         page.evaluate("window.__speechError = null")
 
         # Focus lost while she dictates (Alt+Tab, a popup): listening must end and what
@@ -565,7 +577,7 @@ def main():
         check("dictation limit: mic closes by itself and she is told", wait_spoken("माइक बंद हो गया"), spoken())
         check("dictation limit: words kept", "बहुत देर तक बोला" in page.inner_text(".answer"))
         check("dictation limit: not listening any more", "सुन रहा है" not in page.inner_text(".mic"), page.inner_text(".mic"))
-        check("dictation limit: the meter stops too", page.locator(".dictation-meter").count() == 0)
+        check("dictation limit: the meter stops too", page.locator(".mic-time, .mic-level").count() == 0)
         # A command with nothing said ends by itself too (8 s; shortened here).
         reset_spoken()
         page.keyboard.press("Enter")
@@ -1539,28 +1551,28 @@ def main():
         page.keyboard.press("Enter")
         time.sleep(1.5)
         page.keyboard.press("Enter")
-        check("Sarvam exam: no meter for a command", page.locator(".dictation-meter").count() == 0)
+        check("Sarvam exam: no meter for a command", page.locator(".mic-time, .mic-level, .dictation-meter").count() == 0)
         answer_held(200, {"transcript": "परीक्षा शुरू करो", "model": "saaras:v4", "mode": "verbatim"})
         page.wait_for_selector(".question", timeout=8000)
         reset_spoken()
         watch_meter()
         page.keyboard.press(" ")
-        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
         time.sleep(2.2)
         m = meter_state()
-        check("Sarvam exam: meter and timer while dictating", m and "सुन रहा हूँ… 0:02" in m["text"] and m["max"] > 1, m)
+        check("Sarvam exam: timer and level line in the mic bar while dictating", m and m["text"] == "0:02" and m["max"] > 1 and m["lineAtBottom"], m)
         page.keyboard.press(" ")
         page.wait_for_selector(".dictation-meter.writing", timeout=3000)
         w = page.evaluate("() => { const e = document.querySelector('.dictation-meter.writing'); return [e.textContent, e.getAttribute('aria-hidden')] }")
         check("Sarvam exam: Space stops the meter; 'लिख रहा हूँ…' (aria-hidden) while Sarvam writes",
-              w == ["लिख रहा हूँ…", "true"] and page.locator(".dictation-meter:not(.writing)").count() == 0, w)
+              w == ["लिख रहा हूँ…", "true"] and page.locator(".mic-time, .mic-level").count() == 0, w)
         answer_held(200, {"transcript": "सर्वम ने यह उत्तर लिखा", "model": "saaras:v4", "mode": "verbatim"})
         check("Sarvam exam: the text arrives", wait_spoken("प्रश्न 1 में लिख लिया"), spoken())
         check("Sarvam exam: 'लिख रहा हूँ…' gone once the text is there",
               page.locator(".dictation-meter").count() == 0 and "सर्वम ने यह उत्तर लिखा" in page.inner_text(".answer"), page.inner_text(".answer"))
         reset_spoken()
         page.keyboard.press(" ")
-        page.wait_for_selector(".dictation-meter .dm-fill", timeout=3000)
+        page.wait_for_selector(".mic .mic-level-fill", timeout=3000)
         time.sleep(2.0)
         page.keyboard.press(" ")
         page.wait_for_selector(".dictation-meter.writing", timeout=3000)
