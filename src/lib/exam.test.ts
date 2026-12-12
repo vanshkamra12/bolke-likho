@@ -978,6 +978,31 @@ describe("screen: 'लिख रहा हूँ…' while Sarvam writes (displa
     gate.release({ text: "क्रोम", confidence: 0.9 });
     await dict;
   });
+
+  it.each(["sarvam", "webspeech"] as const)(
+    "%s: Enter or Space pressed again while the last listen is being written is ignored: no new listen, the reply is not cut off",
+    async (eng) => {
+      const c = new ExamController(makeState({ engine: eng }));
+      for (const kind of ["command", "dictate"] as const) {
+        vi.mocked(voice.stopSpeaking).mockClear();
+        engine().start.mockClear();
+        await c.toggle(kind);
+        await vi.advanceTimersByTimeAsync(1500);
+        const gate = holdStop();
+        const ended = c.toggle(kind);
+        await vi.advanceTimersByTimeAsync(0);
+        await c.toggle(kind); // pressed again while it is being written
+        expect(c.snapshot().listening).toBeNull();
+        gate.release({ text: kind === "command" ? "कितना समय बचा है" : "पौधे भोजन बनाते हैं", confidence: 0.9 });
+        await ended;
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(c.snapshot().listening).toBeNull(); // nothing was queued
+        expect(engine().start).toHaveBeenCalledTimes(1);
+        expect(voice.stopSpeaking).toHaveBeenCalledTimes(1); // only by her first press
+        expect(spoken().at(-1)).toMatch(kind === "command" ? /बचे हैं।$/ : /प्रश्न 1 में लिख लिया/);
+      }
+    },
+  );
 });
 
 describe("cloud mode (no on-device Hindi): a session that returns nothing", () => {

@@ -650,19 +650,22 @@ def main():
         command("इसे हटाओ", "हटा दिया: उसके बाद")
         command("इसे हटाओ", "हटा दिया: बहुत देर")
 
-        # Space pressed while the previous answer is still being processed is not lost.
-        page.evaluate("window.__stopDelay = 700")
+        # Space pressed while the previous answer is still being written is ignored: no new
+        # listen opens and the reply is not cut off (slow speech: a cut-off would cancel it).
+        page.evaluate("window.__stopDelay = 700; window.__slowSpeech = true")
         reset_spoken()
         speak_answer("पहला हिस्सा", ms=900)
-        speak_answer("दूसरा हिस्सा", ms=1600)
-        page.evaluate("window.__stopDelay = 0")
-        end = time.time() + 6
-        while time.time() < end and "दूसरा हिस्सा" not in page.inner_text(".answer"):
-            time.sleep(0.1)
-        ok = "पहला हिस्सा" in page.inner_text(".answer") and "दूसरा हिस्सा" in page.inner_text(".answer")
+        page.keyboard.press(" ")  # again, while it is being written
         time.sleep(0.3)
-        check("Space pressed during processing still records", ok, page.inner_text(".answer"))
-        command("इसे हटाओ", "हटा दिया: दूसरा हिस्सा")
+        opened = page.locator(".exam.is-dictate, .exam.is-command").count()
+        cancels = page.evaluate("window.__cancels")
+        replied = wait_spoken("प्रश्न 1 में लिख लिया")
+        time.sleep(1.0)
+        check("Space pressed while the answer is being written is ignored: no new listen, the reply is not cut off",
+              opened == 0 and replied and page.locator(".exam.is-dictate, .exam.is-command").count() == 0
+              and page.evaluate("window.__cancels") == cancels and "पहला हिस्सा" in page.inner_text(".answer"),
+              [opened, replied, page.evaluate("window.__cancels") - cancels, page.inner_text(".answer")])
+        page.evaluate("window.__stopDelay = 0; window.__slowSpeech = false")
         command("इसे हटाओ", "हटा दिया: पहला हिस्सा")
 
         # F2 (or "मैं कहाँ हूँ"): question, lines and time left.
@@ -1756,6 +1759,31 @@ def main():
                   "says 'सर्वम सेवा में दिक्कत है', keeps the audio, not 'इंटरनेट गया'",
                   wait_spoken("सर्वम सेवा में दिक्कत है, आपकी आवाज़ सुरक्षित है।") and "इंटरनेट" not in spoken()
                   and f"[ऑडियो {n}]" in page.inner_text(".answer"), [spoken(), page.inner_text(".answer")])
+        # Double Enter: Enter pressed again while Sarvam writes the command opens no new
+        # listen, so the reply is not cut off (slow speech: a cut-off would cancel it).
+        reset_spoken()
+        n_req = len(exam_stt_headers)
+        page.evaluate("window.__slowSpeech = true")
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".exam.is-command", timeout=3000)
+        time.sleep(0.8)
+        page.keyboard.press("Enter")
+        page.wait_for_selector(".exam:not(.is-command)", timeout=3000)
+        end = time.time() + 8
+        while not held and time.time() < end:
+            page.wait_for_timeout(50)
+        page.keyboard.press("Enter")  # again, while the command is being written
+        time.sleep(0.5)
+        opened = page.locator(".exam.is-command, .exam.is-dictate").count()
+        cancels = page.evaluate("window.__cancels")
+        answer_held(200, {"transcript": "कितना समय बचा है", "model": "saaras:v4", "mode": "verbatim"})
+        replied = wait_spoken("बचे हैं")
+        time.sleep(1.5)
+        check("Double Enter (Sarvam): Enter again while the command is written opens no listen; the reply is not cut off",
+              opened == 0 and replied and page.locator(".exam.is-command, .exam.is-dictate").count() == 0
+              and page.evaluate("window.__cancels") == cancels and len(exam_stt_headers) == n_req + 1,
+              [opened, replied, spoken(), page.evaluate("window.__cancels") - cancels, len(exam_stt_headers) - n_req])
+        page.evaluate("window.__slowSpeech = false")
         page.unroute("**/api/config")
         page.unroute("**/api/stt")
         check("no JavaScript errors", not errors, "; ".join(errors))

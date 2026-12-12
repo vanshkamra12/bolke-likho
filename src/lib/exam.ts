@@ -222,8 +222,6 @@ export class ExamController {
   private busy = false;
   /** Sarvam is writing a finished dictation (for the screen only). */
   private transcribing = false;
-  /** A key pressed while `busy`; it starts as soon as the previous listen is done. */
-  private queuedHold: ListenKind | null = null;
   private interim = "";
   private heardUnclear = "";
   private lastSpoken = "";
@@ -721,10 +719,6 @@ export class ExamController {
   /** Space or Enter: start listening, or end the listen in progress. */
   toggle(kind: ListenKind) {
     if (this.listening) return this.endListen();
-    if (this.queuedHold) {
-      this.queuedHold = null; // pressed twice before the mic could open: cancelled
-      return;
-    }
     return this.startListen(kind);
   }
 
@@ -800,12 +794,9 @@ export class ExamController {
 
   async startListen(kind: ListenKind) {
     if (this.listening || this.disposed) return;
-    if (this.busy) {
-      // Processing the last listen takes up to ~2 s. A press during that time is
-      // queued and starts as soon as we are free, so what she says next is kept.
-      this.queuedHold = kind;
-      return;
-    }
+    // The last command or dictation is still being written (Sarvam or Chrome): a
+    // second Enter or Space is ignored. Opening the mic now would cut off the reply.
+    if (this.busy) return;
     stopSpeaking();
     this.recorder.resume();
     if (this.state.status === "submitted") return this.say(SAY.alreadySubmitted);
@@ -918,7 +909,6 @@ export class ExamController {
 
   /** End whatever listen is active, e.g. when the window loses focus. Her words are kept. */
   endActiveListen() {
-    this.queuedHold = null;
     return this.endListen();
   }
 
@@ -942,16 +932,9 @@ export class ExamController {
     }
   }
 
-  /** Time-up waits for the listen in progress; a key pressed meanwhile starts now. */
+  /** Time-up waits for the listen in progress. */
   private async afterHold() {
-    if (this.timeUp && this.state.status === "running") {
-      this.queuedHold = null;
-      await this.submit(true);
-    } else if (this.queuedHold) {
-      const next = this.queuedHold;
-      this.queuedHold = null;
-      void this.startListen(next);
-    }
+    if (this.timeUp && this.state.status === "running") await this.submit(true);
   }
 
   // ---- commands ---------------------------------------------------------------
