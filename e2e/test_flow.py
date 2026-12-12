@@ -848,6 +848,8 @@ def main():
         page.wait_for_selector(".done-saved.saved", timeout=10000)
         check("at submit: 'Saved on this laptop (N results)'",
               re.fullmatch(r"Saved on this laptop \(\d+ results?\)", page.inner_text(".done-saved")) is not None, page.inner_text(".done-saved"))
+        check("the English 'Saved on this laptop' line is hidden from the screen reader",
+              page.get_attribute(".done-saved", "aria-hidden") == "true")
         page.screenshot(path=f"{ART}/4-submitted.png")
 
         print("Answer script")

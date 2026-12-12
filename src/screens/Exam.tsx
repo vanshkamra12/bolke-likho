@@ -326,7 +326,9 @@ export default function Exam({ initial, resumed, baseline, onSubmitted, onOpenSc
             </p>
             <ResultCode state={state} />
             {archive && (
-              <p className={`done-saved ${archive.status}`} lang="en" role="status">
+              // For the teacher's eyes: hidden from the screen reader, so an English line
+              // never interrupts the Hindi "जमा हो गया".
+              <p className={`done-saved ${archive.status}`} lang="en" role="status" aria-hidden="true">
                 {archive.status === "saved"
                   ? `Saved on this laptop (${archive.count} ${archive.count === 1 ? "result" : "results"})`
                   : archive.status === "saving"

@@ -17,7 +17,8 @@ export function captionFor(reply: string): string | null {
   if (!t) return null;
   let m: RegExpMatchArray | null;
   if ((m = t.match(/^प्रश्न (\d+) में लिख लिया।$/))) return `Written in question ${m[1]}.`;
-  if (t.startsWith("हटा दिया: ")) return "Deleted the last line. (Undo: “वापस लाओ”)";
+  // Said for "इसे हटाओ" and for "लाइन N हटाओ" alike.
+  if (t.startsWith("हटा दिया: ")) return "Deleted a line. (Undo: “वापस लाओ”)";
   if (t === SAY.rejectedSegment) return "Deleted. Say it again.";
   if ((m = t.match(/^वापस आ गया, प्रश्न (\d+) में।$/))) return `Undone: the line is back, in question ${m[1]}.`;
   if (t.startsWith("बदल दिया: ")) return "Replaced.";
