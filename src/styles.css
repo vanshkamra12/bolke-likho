@@ -145,7 +145,13 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .bench th, .bench td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .keep-open { margin: 12px 0 0; }
 .start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--haldi); background: #fff6e0; color: #4a2e00; font-size: 15px; border-radius: var(--radius); }
-.sarvam-offline { margin: 12px 0 0; }
+/* Step 4 with Sarvam: not needed, so greyed (the button still works). Every pair stays AA. */
+.step.not-needed { background: var(--bg); box-shadow: none; }
+.step.not-needed .step-num { background: #d6d3cc; color: #000; }
+.step.not-needed .step-head h2 { color: var(--muted); }
+.step.not-needed .test:has(> .offline-status) .primary { color: var(--muted); border-color: var(--line-strong); }
+.step.not-needed .test:has(> .offline-status) .primary:hover:not(:disabled) { background: #f0eee8; }
+.sarvam-offline { margin: 0 0 16px; padding: 10px 14px; border-left: 4px solid var(--line-strong); background: var(--surface); color: var(--ink-2); font-size: 15px; line-height: 1.5; border-radius: var(--radius); }
 /* Enable offline Hindi: an outline button, its status as plain helper text beside it. */
 .test:has(> .offline-status) { grid-template-columns: auto minmax(0, 1fr); }
 .test:has(> .offline-status) .primary { height: 44px; padding: 0 20px; white-space: nowrap; background: #fff; color: var(--accent); border: 1.5px solid var(--accent); font-weight: 600; }

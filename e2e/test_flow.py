@@ -1484,7 +1484,15 @@ def main():
         page.route("**/api/stt", fake_stt_setup)
         page.goto(BASE + "/?reset")
         check("Setup: no Sarvam offline note while Chrome is chosen", page.locator(".sarvam-offline").count() == 0)
+        step4 = "section[aria-labelledby=step4]"
+        check("Setup: step 4 active with Chrome", "not-needed" not in (page.get_attribute(step4, "class") or ""))
         page.select_option("label.engine select", "sarvam")
+        check("Setup: Sarvam chosen -> step 4 greyed, says it is not needed",
+              "not-needed" in (page.get_attribute(step4, "class") or "")
+              and "Not needed with Sarvam: Sarvam needs internet. Use Chrome's engine for fully offline exams." in page.inner_text(step4),
+              page.inner_text(step4))
+        check("Setup: Sarvam chosen -> the 'Enable offline Hindi' button still works",
+              page.locator(step4 + " button:text-is('Enable offline Hindi')").count() == 1 and page.is_enabled(step4 + " button:text-is('Enable offline Hindi')"))
         note = page.inner_text(".sarvam-offline") if page.locator(".sarvam-offline").count() else ""
         check("Setup: Sarvam chosen -> step 4 says answers are kept as audio, not written later",
               "audio only" in note and "not written later" in note and "answer script" in note, note)
@@ -1501,6 +1509,9 @@ def main():
         msg = sarvam_test({"abort": True})
         check("Sarvam speech test: server not reachable is named", msg.startswith("Server not reachable"), msg)
         page.select_option("label.engine select", "webspeech")
+        check("Setup: back to Chrome -> step 4 active again, no 'not needed' line",
+              "not-needed" not in (page.get_attribute(step4, "class") or "") and "Not needed with Sarvam" not in page.inner_text(step4),
+              page.inner_text(step4))
         check("Setup: back to Chrome -> Sarvam note and Sarvam result cleared",
               page.locator(".sarvam-offline").count() == 0 and "Heard" not in page.inner_text(".speech-msg")
               and "Server not reachable" not in page.inner_text(".speech-msg"), page.inner_text(".speech-msg"))

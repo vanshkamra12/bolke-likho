@@ -403,13 +403,22 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
             </fieldset>
           </section>
 
-          <section className="card step" aria-labelledby="step4">
+          <section className={`card step${engine === "sarvam" ? " not-needed" : ""}`} aria-labelledby="step4">
             <StepHead
               n={4}
               id="step4"
               title="Enable offline Hindi (recommended)"
               sub="One click, instant if already on this laptop. Answers are then written by Chrome's on-device Hindi, with or without internet."
             />
+            {/* The Sarvam exam never uses Chrome's recogniser, so offline Hindi is no backup.
+                The button stays usable, in case the teacher switches back to Chrome. */}
+            {engine === "sarvam" && (
+              <p className="sarvam-offline" role="note">
+                <strong>Not needed with Sarvam: Sarvam needs internet. Use Chrome&apos;s engine for fully offline exams.</strong> If the internet drops
+                during a Sarvam exam, each answer is kept as audio only (<span lang="hi">[ऑडियो 1], [ऑडियो 2]</span> …), is not written later, and
+                is in the answer script for you to listen to.
+              </p>
+            )}
             <div className="test">
               <button
                 type="button"
@@ -431,12 +440,6 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                         : "Click Enable offline Hindi once on this laptop to enable offline mode."}
               </span>
             </div>
-            {engine === "sarvam" && (
-              <p className="hint sarvam-offline" role="note">
-                With Sarvam, offline Hindi is not used: if the internet drops, each answer is kept as audio only (<span lang="hi">[ऑडियो 1], [ऑडियो 2]</span> …), is not
-                written later, and is in the answer script for you to listen to.
-              </p>
-            )}
           </section>
 
           <section className="card step start" aria-labelledby="step5">
