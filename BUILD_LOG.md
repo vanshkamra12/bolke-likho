@@ -29,7 +29,7 @@ Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/fi
 - Offline gate (8 Dec): Chrome's on-device Hindi transcribed "प्रश्न दो लिखो" with Wi-Fi off.
 - Part B (9 Dec): after "Install offline Hindi" on localhost, the badge was ऑफ़लाइन from the start and dictation was written with Wi-Fi on, off, and right after it came back.
 
-**Not done yet:** no test with blind students; no accuracy measurement (the bench is Plan v2 item 6); no NVDA test on Windows.
+**Not done yet (9 Dec):** no test with blind students. (Accuracy was measured on 11 Dec and NVDA tested on 10–11 Dec: see below.)
 
 ### How we used Wispr Flow while building
 
@@ -37,4 +37,5 @@ _Team: write here only what really happened (for example, which prompts or notes
 
 ## 10–11 Dec 2026
 
-- NVDA test on a borrowed Windows 11 laptop (NVDA 2026.3.2, Chrome 158, preview build `9876ebe`) by Vansh, a sighted team member, not a blind user: 11 checks passed, NVDA key + Space not tested, and Hindi-voice setup problems found on the fresh laptop. Results: `docs/finale/04-accessibility.md`, section 5.
+- 11 Dec 2026: accuracy pilot on the `?bench` page: two team members (sighted, not students) read 25 Hindi sentences each; Chrome on-device, Chrome default mode and Sarvam saaras:v4 (key terms off and on) on the same clips. A small pilot, not a user study. Results and limits: `docs/finale/09-accuracy-pilot.md`.
+- 10–11 Dec 2026: NVDA test on a borrowed Windows 11 laptop (NVDA 2026.3.2, Chrome 158, preview build `9876ebe`) by Vansh, a sighted team member, not a blind user: 11 checks passed, NVDA key + Space not tested, and Hindi-voice setup problems found on the fresh laptop. Results: `docs/finale/04-accessibility.md`, section 5.
