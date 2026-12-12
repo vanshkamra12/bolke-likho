@@ -41,7 +41,7 @@ import {
 } from "./speech";
 import { loadAudio, saveAudio, saveState } from "./storage";
 import { archiveResult, countResults } from "./archive";
-import { applySpokenPunctuation, bareWord, digitsToHindiWords, extractNumber, hasDigit, lettersToWord, normalizeForMatch, wordsToText } from "./text";
+import { applySpokenPunctuation, bareWord, digitsToHindiWords, extractNumber, hasDigit, isMostlyEnglish, lettersToWord, normalizeForMatch, wordsToText } from "./text";
 import {
   beepError,
   beepListen,
@@ -73,6 +73,8 @@ type Pending =
   | { kind: "replaceChoose"; x: string; y: string; hits: PhraseHit[] } // X occurs more than once: which?
   | { kind: "replaceConfirm"; x: string; y: string; hit: PhraseHit; prompt: string }
   | { kind: "writeLine"; text: string; audio: Blob | null; confidence: number; engine: string } // dictated only "लाइन 1"
+  // 6+ words said with Enter that match no command: probably her answer, said with the wrong key.
+  | { kind: "enterAnswer"; text: string; audio: Blob | null; confidence: number; engine: string }
   | { kind: "wasCommand"; match: CommandMatch; text: string; audio: Blob | null; confidence: number; engine: string };
 
 export interface Snapshot {
@@ -116,6 +118,8 @@ const COMMAND_QUIET_MS = 1200;
 const MAX_COMMAND_MS = 8000;
 /** The key pressed again this soon with nothing heard: she cancelled, so stay silent. */
 const QUICK_TAP_MS = 800;
+/** Said with Enter, this many words matching no command are probably her answer: ask whether to write them. */
+const ENTER_ANSWER_MIN_WORDS = 6;
 /** A listen with no text is retried with the other engine only up to this length: the clip is replayed in real time. */
 const RETRY_MAX_MS = 30_000;
 /** Online (cloud) dictation: she has been speaking this long with no result at all: the recogniser is stuck. */
@@ -800,7 +804,7 @@ export class ExamController {
         this.log("system", `First words recognised after reconnecting, ${this.secondsSinceReconnect()} s after the online event`);
       }
       if (!heard.text.trim() && heldMs < QUICK_TAP_MS) return;
-      if (kind === "command") await this.onCommand(heard);
+      if (kind === "command") await this.onCommand(heard, audio);
       else await this.onDictation(heard, audio, heldMs);
       if (timedOut) {
         this.log("system", `Dictation reached ${Math.round(heldMs / 1000)} s: microphone closed automatically`);
@@ -869,7 +873,7 @@ export class ExamController {
 
   // ---- commands ---------------------------------------------------------------
 
-  private async onCommand(heard: Heard) {
+  private async onCommand(heard: Heard, audio: Blob | null = null) {
     const text = heard.text.trim();
     if (!text) {
       if (heard.error === "not-allowed") beepError();
@@ -910,12 +914,18 @@ export class ExamController {
     } else if (m.decision === "confirm" && m.id) {
       this.pending = { kind: "confirmCommand", match: m };
       this.say(SAY.didYouSay(m.canonical ?? ""));
+    } else if (this.state.status === "running" && text.split(/\s+/).filter(Boolean).length >= ENTER_ANSWER_MIN_WORDS) {
+      // A whole sentence and no command: she most likely meant Space. Ask; "हाँ" writes
+      // it, with its audio, exactly as a Space dictation would be.
+      this.log("command", `Not a command (${text.split(/\s+/).filter(Boolean).length} words): asked whether to write it as her answer`);
+      this.pending = { kind: "enterAnswer", text, audio, confidence: heard.confidence, engine: this.lineEngine };
+      this.say(SAY.writeLineAsAnswer);
     } else {
       // Show and log exactly what the recogniser returned, so a miss can be debugged.
       this.heardUnclear = text;
       this.log("command", `Not understood: “${text}”`);
       beepError();
-      this.say(SAY.notUnderstood(text));
+      this.say(SAY.notUnderstood(text, isMostlyEnglish(text)));
     }
     this.commit();
   }
@@ -1388,6 +1398,7 @@ export class ExamController {
       case "lowConfidence":
         return this.say(SAY.isItRight);
       case "writeLine":
+      case "enterAnswer":
         return this.say(SAY.writeLineAsAnswer);
       case "replaceConfirm":
         return this.say(p.prompt);
@@ -1426,6 +1437,14 @@ export class ExamController {
         if (yes) return this.acceptDictation(p.text, p.audio, p.confidence);
         this.log("command", `Not written: “${p.text}” (student said it was not her answer)`);
         return this.say(SAY.useEnterForCommands);
+      case "enterAnswer":
+        if (yes) {
+          this.lineEngine = p.engine;
+          this.log("command", "Written as her answer (she said हाँ)");
+          return this.acceptDictation(p.text, p.audio, p.confidence);
+        }
+        this.log("command", `Not written: “${p.text}” (student said no)`);
+        return this.say(SAY.nothingDone);
       case "lowConfidence": {
         const seg = this.state.segments.find((x) => x.id === p.segId);
         if (!seg) return this.say(SAY.nothingDone);

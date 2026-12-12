@@ -431,9 +431,29 @@ def main():
         time.sleep(0.8)
         check("Enter twice fast, nothing said: silent", spoken() == "", spoken())
 
-        command("आज मौसम बहुत अच्छा है और धूप निकली है", "समझ नहीं आया")
+        command("आज मौसम बहुत अच्छा है", "समझ नहीं आया")
         check("'समझ नहीं आया' shows what Chrome heard",
               "आज मौसम बहुत अच्छा है" in page.inner_text(".heard"), page.inner_text(".exam-app")[-300:])
+        command("I am not sure", "मदद के लिए बोलिए: help.")
+        check("English, not understood: the reply ends with 'मदद के लिए बोलिए: help.'",
+              spoken().endswith("समझ नहीं आया। सुना: 'I am not sure'। मदद के लिए बोलिए: help."), spoken())
+        # Her answer said with Enter by mistake (6+ words, no command): asked, not "समझ नहीं आया".
+        def saved_segments():
+            return page.evaluate("JSON.parse(localStorage.getItem('bolke-likho:state:v1')).segments")
+        n_before = len(saved_segments())
+        command("आज मौसम बहुत अच्छा है और धूप निकली है", "क्या इसे उत्तर में लिखूँ? हाँ या नहीं।")
+        check("Enter + 6 words, no command: asks 'क्या इसे उत्तर में लिखूँ?', not 'समझ नहीं आया'",
+              "समझ नहीं आया" not in spoken() and len(saved_segments()) == n_before, spoken())
+        command("नहीं", "कुछ नहीं किया")
+        check("…नहीं: nothing written", len(saved_segments()) == n_before)
+        command("आज मौसम बहुत अच्छा है और धूप निकली है", "क्या इसे उत्तर में लिखूँ? हाँ या नहीं।")
+        command("हाँ", "में लिख लिया")
+        segs_now = saved_segments()
+        check("…हाँ: written as a line with its audio, like a Space dictation",
+              len(segs_now) == n_before + 1 and " ".join(segs_now[-1]["words"]) == "आज मौसम बहुत अच्छा है और धूप निकली है"
+              and segs_now[-1].get("hasAudio") is True and "आज मौसम बहुत अच्छा है और धूप निकली है" in page.inner_text(".answer"),
+              segs_now[-1] if segs_now else None)
+        command("इसे हटाओ", "हटा दिया: आज मौसम")
         reset_spoken()
         give_command("आखरी लाइन सुना")  # half-understood: runs, or asks to confirm
         ok = wait_spoken("क्या आपने कहा: आखिरी लाइन") or wait_spoken("दूसरा कारण चर्बी")

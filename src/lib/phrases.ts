@@ -54,7 +54,9 @@ export const SAY = {
   retrying: "एक पल, दोबारा पढ़ रहे हैं।",
   listenTooLong: "माइक बंद हो गया। आगे बोलने के लिए फिर स्पेस दबाइए।",
   /** What Chrome heard is said back, so she knows what went wrong. */
-  notUnderstood: (heard: string) => (heard.trim() ? `समझ नहीं आया। सुना: '${heard.trim()}'।` : "समझ नहीं आया।"),
+  /** `english`: what was heard looks like English, so point her to the one English command. */
+  notUnderstood: (heard: string, english = false) =>
+    (heard.trim() ? `समझ नहीं आया। सुना: '${heard.trim()}'।` : "समझ नहीं आया।") + (english ? " मदद के लिए बोलिए: help." : ""),
   /** A dictation that was only "लाइन 1": half a command, or really her answer? */
   writeLineAsAnswer: "क्या इसे उत्तर में लिखूँ? हाँ या नहीं।",
   useEnterForCommands: "आदेश के लिए एंटर दबाकर बोलिए।",

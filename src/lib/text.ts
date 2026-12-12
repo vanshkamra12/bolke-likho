@@ -186,3 +186,10 @@ export function lettersToWord(text: string): string | null {
   }
   return out;
 }
+
+/** Mostly Latin letters (the recogniser wrote English words): she may have spoken English. */
+export function isMostlyEnglish(text: string): boolean {
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  const deva = (text.match(/[\u0900-\u097F]/g) ?? []).length;
+  return latin > 0 && latin >= deva;
+}

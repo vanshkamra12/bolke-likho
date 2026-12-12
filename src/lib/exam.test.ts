@@ -282,6 +282,58 @@ describe("listening by tapping keys", () => {
     expect(c.snapshot().heardUnclear).toBe("");
   });
 
+  it("Enter with 6+ words and no command: asks to write it; हाँ writes it with its audio, like a Space dictation", async () => {
+    const c = new ExamController(makeState());
+    setClip(CLIP);
+    await listen(c, "command", "पौधे सूर्य के प्रकाश से भोजन बनाते हैं");
+    setClip(null);
+    expect(spoken().at(-1)).toBe("क्या इसे उत्तर में लिखूँ? हाँ या नहीं।");
+    expect(spoken().join(" ")).not.toContain("समझ नहीं आया");
+    expect(c.snapshot().waitingFor).toBe("enterAnswer");
+    expect(lines(c)).toEqual([]);
+    await listen(c, "command", "हाँ");
+    expect(lines(c)).toEqual(["पौधे सूर्य के प्रकाश से भोजन बनाते हैं"]);
+    expect(spoken().at(-1)).toBe("प्रश्न 1 में लिख लिया।");
+    const seg = c.snapshot().state.segments[0];
+    expect(seg.hasAudio).toBe(true);
+    const storage = await import("./storage");
+    expect(storage.saveAudio).toHaveBeenCalledWith(seg.id, CLIP);
+    // Labelled like a Space dictation's line from the same engine.
+    await listen(c, "dictate", "स्पेस से बोला वाक्य");
+    expect(seg.engine).toBeTruthy();
+    expect(seg.engine).toBe(c.snapshot().state.segments[1].engine);
+  });
+
+  it("Enter with 6+ words, then नहीं: nothing written", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "command", "आज मौसम बहुत अच्छा है और धूप निकली है");
+    expect(c.snapshot().waitingFor).toBe("enterAnswer");
+    await listen(c, "command", "नहीं");
+    expect(lines(c)).toEqual([]);
+    expect(spoken().at(-1)).toBe("ठीक है, कुछ नहीं किया।");
+    expect(c.snapshot().waitingFor).toBeNull();
+  });
+
+  it("Enter with 5 words, or 6+ before the exam starts: still 'समझ नहीं आया'", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "command", "आज मौसम बहुत अच्छा है");
+    expect(spoken().at(-1)).toBe("समझ नहीं आया। सुना: 'आज मौसम बहुत अच्छा है'।");
+    const r = new ExamController({ ...makeState(), status: "ready" });
+    await listen(r, "command", "आज मौसम बहुत अच्छा है और धूप निकली है");
+    expect(spoken().at(-1)).toBe("समझ नहीं आया। सुना: 'आज मौसम बहुत अच्छा है और धूप निकली है'।");
+    expect(r.snapshot().waitingFor).toBeNull();
+  });
+
+  it("a command not understood and said in English ends with 'मदद के लिए बोलिए: help.'", async () => {
+    const c = new ExamController(makeState());
+    await listen(c, "command", "I am not sure");
+    expect(spoken().at(-1)).toBe("समझ नहीं आया। सुना: 'I am not sure'। मदद के लिए बोलिए: help.");
+    await listen(c, "command", "help");
+    expect(spoken().at(-1)).toContain("आदेश के लिए एंटर दबाकर बोलिए।"); // "help" really is the help command
+    await listen(c, "command", "आज मौसम अच्छा है");
+    expect(spoken().at(-1)).not.toContain("help");
+  });
+
   it("a dictation that is only 'line + number' is written only if she says so", async () => {
     const c = new ExamController(makeState());
     await listen(c, "dictate", "Line one"); // Chrome kept only this much of "लाइन 1 हटाओ"
