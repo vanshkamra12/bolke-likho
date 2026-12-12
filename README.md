@@ -89,6 +89,8 @@ Any key press cuts off what the app is saying. The app never talks while the mic
 
 ### When things fail
 
+**No Hindi voice.** The app never reads Hindi in an English voice. If Self-voicing is chosen and the computer has no Hindi voice, Setup blocks **Start exam** and shows the fix (Windows: Language & region → Hindi with Text-to-speech; Mac: Spoken Content → Lekha), because the exam would otherwise run silent. Screen-reader mode can still start.
+
 **Chrome's on-device Hindi.** When the app knows Chrome's on-device Hindi model works on the laptop, it asks for it explicitly (`processLocally`) for the whole exam, online or not, and the badge says ऑफ़लाइन. It never leaves that choice to Chrome's default mode, which sometimes uses the model by itself. Chrome reports "downloadable" to a site until the site calls `install()`, even when the model is already there, so at Start the app also tries a one-second silent on-device recognition (nothing is downloaded); and a line Chrome writes while the internet is down proves the model works too. If Chrome refuses explicit on-device mode on a page, the app uses Chrome's default and labels offline lines "Chrome on-device (Chrome's own choice)". The badge always shows what wrote the text. In our small team pilot (two sighted speakers, 50 read sentences, [docs/finale/09-accuracy-pilot.md](docs/finale/09-accuracy-pilot.md)) it gave the same text as Chrome's default mode for 49 of 50 clips; it has not been measured with blind students.
 
 If the internet drops and the teacher clicked **Install offline Hindi** in Setup (once per laptop: it downloads Google's Hindi pack, about 60 MB, unless Chrome already has it; the app never downloads it by itself), the app switches to Chrome's on-device Hindi model by itself and says "इंटरनेट गया, ऑफ़लाइन मोड में लिख रहे हैं"; a badge on the exam screen shows ऑनलाइन, ऑफ़लाइन (on-device engine writing) or इंटरनेट नहीं · आवाज़ सुरक्षित (no offline engine: her audio is kept).
@@ -136,7 +138,7 @@ npm run e2e     # end-to-end run in real Chrome; needs the app running and Pytho
 python3 e2e/demo_shots.py   # clean demo screenshots, same fakes as the e2e run
 ```
 
-There are 305 unit tests (in 15 files) and 460 end-to-end checks (counts from a fresh run on 12 Dec 2026).
+There are 305 unit tests (in 15 files) and 466 end-to-end checks (counts from a fresh run on 12 Dec 2026).
 
 The unit tests cover command matching, accents, numbers, punctuation, doubtful words, Hindi speech splitting, and the recogniser wrapper running against a fake that behaves like Chrome's continuous mode (session restarts, `no-speech`, duplicate finals, late events). The end-to-end run drives the real keyboard, microphone recording (Chrome's fake mic), autosave, reload and resume, focus loss while dictating, the time limits, Screen-reader mode (replies in the `aria-live` region), submit and the answer script. In that run, speech recognition and text-to-speech are replaced with fakes so the results repeat. None of this replaces trying it with a real voice in Chrome. A GitHub Actions workflow (`.github/workflows/docker.yml`) runs `docker compose up` with no `.env` on every push and checks that the app answers on port 3000.
 

@@ -145,6 +145,8 @@ input[aria-invalid="true"] { border-color: var(--bad); }
 .bench th, .bench td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
 .keep-open { margin: 12px 0 0; }
 .start-warn { margin: 12px 0 0; padding: 10px 14px; border-left: 4px solid var(--haldi); background: #fff6e0; color: #4a2e00; font-size: 15px; border-radius: var(--radius); }
+.voice-block ul { margin: 6px 0; padding-left: 20px; }
+.voice-block li { margin: 2px 0; }
 /* Step 4 with Sarvam: not needed, so greyed (the button still works). Every pair stays AA. */
 .step.not-needed { background: var(--bg); box-shadow: none; }
 .step.not-needed .step-num { background: #d6d3cc; color: #000; }

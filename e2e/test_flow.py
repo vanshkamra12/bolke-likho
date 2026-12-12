@@ -1196,10 +1196,35 @@ def main():
         check("Setup: no Hindi voice warns, with Windows and Mac steps",
               "the app will stay silent rather than read Hindi in an English voice" in checks_text
               and "Language & region" in checks_text and "Text-to-speech" in checks_text and "Spoken Content" in checks_text, checks_text[-500:])
-        reset_spoken()
+        start_btn = page.locator("button", has_text="Start exam")
+        check("Self-voicing, no Hindi voice: Start exam is blocked", start_btn.is_disabled())
+        block = page.inner_text(".voice-block") if page.is_visible(".voice-block") else ""
+        check("…with a clear message and the Windows and Mac steps",
+              "Self-voicing would be silent" in block and "Language & region" in block and "Text-to-speech" in block
+              and "Spoken Content" in block and "Lekha" in block, block)
+        check("…and the Start hint says why", "Start is blocked: no Hindi voice" in page.inner_text(".start-row .hint"),
+              page.inner_text(".start-row .hint"))
+        page.check("input[name=voiceMode][value=screenreader]")
+        check("Screen-reader mode, no Hindi voice: Start allowed, no block note",
+              start_btn.is_enabled() and not page.is_visible(".voice-block"))
+        page.check("input[name=voiceMode][value=self]")
+        check("back to Self-voicing: blocked again", start_btn.is_disabled())
+        # A Self-voicing exam can still meet a computer with no Hindi voice: resumed after a
+        # reload on a computer that lost it. It must stay silent and tell the teacher.
+        page.evaluate("sessionStorage.removeItem('__noHindi')")
+        page.reload()
+        page.wait_for_selector("text=Start exam")
+        time.sleep(0.5)
+        check("Hindi voice back: Start allowed", start_btn.is_enabled())
         page.click("text=Start exam")
+        page.wait_for_selector(".exam-app")
+        page.evaluate("sessionStorage.__noHindi = '1'")
+        page.reload()
         page.wait_for_selector(".voice-missing", timeout=5000)
-        check("exam: teacher banner for the missing Hindi voice", "no Hindi voice" in page.inner_text(".voice-missing"))
+        check("resumed exam: teacher banner for the missing Hindi voice", "no Hindi voice" in page.inner_text(".voice-missing"))
+        page.keyboard.press("a")
+        time.sleep(0.5)
+        reset_spoken()
         give_command("परीक्षा शुरू करो")
         time.sleep(2.5)
         check("no Hindi voice: nothing is spoken in an English voice", spoken() == "", spoken())

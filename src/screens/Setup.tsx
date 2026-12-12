@@ -140,6 +140,16 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
     })();
   }, []);
 
+  // Chrome can list its voices late, or after one is installed: check the Hindi voice again.
+  useEffect(() => {
+    if (typeof speechSynthesis === "undefined" || typeof speechSynthesis.addEventListener !== "function") return;
+    const recheck = () => {
+      void loadVoices().then(() => setChecks((c) => (c ? { ...c, hindiVoice: hasHindiVoice() } : c)));
+    };
+    speechSynthesis.addEventListener("voiceschanged", recheck);
+    return () => speechSynthesis.removeEventListener("voiceschanged", recheck);
+  }, []);
+
   const questions = parseQuestions(paper);
   // 1 to 180 minutes. Empty or 0 blocks Start; anything above 180 is capped.
   const minutesNum = Math.round(Number(minutes));
@@ -258,6 +268,8 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
   };
 
   const blocked = checks ? !checks.speech && engine === "webspeech" : false;
+  // Self-voicing with no Hindi voice would run the whole exam silent: don't start it.
+  const noVoice = checks ? voiceMode === "self" && !checks.hindiVoice : false;
   const required = checks ? [checks.browser.supported, checks.speech, checks.secure, checks.hindiVoice] : [];
   const passed = required.filter(Boolean).length;
   const startHint =
@@ -269,7 +281,9 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
           ? "Enter a time limit (1 to 180 minutes) to start."
           : blocked
             ? "Speech recognition is not available in this browser. Open the page in Google Chrome or Microsoft Edge."
-            : null;
+            : noVoice
+              ? "Start is blocked: no Hindi voice on this computer, so Self-voicing would run the exam silent. How to fix it is below."
+              : null;
 
   return (
     <main className="setup">
@@ -490,7 +504,7 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
           <section className="card step start" aria-labelledby="step5">
             <StepHead n={5} id="step5" title="Hand over to the student" sub="The app greets her by name and explains the keys aloud in Hindi." />
             <div className="start-row">
-              <button type="button" className="primary" onClick={begin} disabled={tab !== "ok" || !questions.length || !minutesValid || blocked}>
+              <button type="button" className="primary" onClick={begin} disabled={tab !== "ok" || !questions.length || !minutesValid || blocked || noVoice}>
                 Start exam
                 <svg aria-hidden="true" viewBox="0 0 20 20" width="20" height="20">
                   <path d="M4 10h11M11 5l5 5-5 5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
@@ -505,6 +519,19 @@ export default function Setup({ onStart, tab = "ok", previous }: Props) {
                 )}
               </p>
             </div>
+            {noVoice && (
+              <div className="start-warn voice-block" role="note">
+                <strong>No Hindi voice: Self-voicing would be silent.</strong> Install one, then quit and reopen Chrome:
+                <ul>
+                  <li>
+                    Windows: Settings → Time &amp; language → Language &amp; region → Add a language → Hindi, with Text-to-speech ticked (and
+                    “Set as my Windows display language” unticked).
+                  </li>
+                  <li>Mac: System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha.</li>
+                </ul>
+                Or choose Screen-reader mode in step 3, with a Hindi voice in her screen reader.
+              </div>
+            )}
             <p className="hint keep-open">
               Keep this tab open during the exam. Opening the page needs internet; the exam itself runs offline once offline Hindi is enabled.
             </p>

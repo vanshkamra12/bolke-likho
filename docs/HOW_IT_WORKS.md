@@ -55,6 +55,8 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **Does it work with NVDA?** It has not been tested with NVDA yet. The exam area alone uses `role="application"`, so Space, Enter and F2 should reach the app. In Screen-reader mode replies go to an `aria-live` region for NVDA to read; that needs NVDA's automatic language switching and a Hindi voice, and wired headphones.
 
+**What if the computer has no Hindi voice?** The app never reads Hindi in an English voice. In Setup, Self-voicing with no Hindi voice blocks **Start exam**, with the fix: on Windows, Settings → Time & language → Language & region → add Hindi with Text-to-speech ticked; on a Mac, System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha; then quit and reopen Chrome. Screen-reader mode can still start, because her screen reader speaks. If a Self-voicing exam is resumed on a computer that has lost its Hindi voice, the exam goes on silently (answers are still written and saved) and the teacher sees a banner.
+
 **Other languages?** The language is a setting on the engine and the voice, and commands are a table of phrases. Adding a language means a new command table and testing with speakers of that language.
 
 **Why not the Wispr Flow API?** Its developer API needs approval and a key, and the app has to start without keys. Any engine that returns text can plug into the `Engine` interface.
