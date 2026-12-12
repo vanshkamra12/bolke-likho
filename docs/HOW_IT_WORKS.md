@@ -53,9 +53,13 @@ How the code is organised, how one key press becomes a saved answer, and why it 
 
 **Will it scale?** It is a static web app with a small server and can run on one school laptop with no cloud. With the Chrome engine there is no per-student cost. Sarvam costs Rs 0.49 per minute of audio.
 
-**Does it work with NVDA?** It has not been tested with NVDA yet. The exam area alone uses `role="application"`, so Space, Enter and F2 should reach the app. In Screen-reader mode replies go to an `aria-live` region for NVDA to read; that needs NVDA's automatic language switching and a Hindi voice, and wired headphones.
+**Does it work with NVDA?** It was tested on 10–11 Dec 2026 with NVDA 2026.3.2 and Chrome on a Windows 11 laptop, by a sighted team member, not a blind user: 11 checks passed and NVDA key + Space was not tested (`docs/finale/04-accessibility.md`, section 5). The exam area alone uses `role="application"`, so Space, Enter and F2 reach the app. In Screen-reader mode replies go to an `aria-live` region for NVDA to read; that needs NVDA's automatic language switching and a Hindi voice, and wired headphones.
 
 **What if the computer has no Hindi voice?** The app never reads Hindi in an English voice. In Setup, Self-voicing with no Hindi voice blocks **Start exam**, with the fix: on Windows, Settings → Time & language → Language & region → add Hindi with Text-to-speech ticked; on a Mac, System Settings → Accessibility → Spoken Content → System voice → Manage Voices → Hindi → Lekha; then quit and reopen Chrome. Screen-reader mode can still start, because her screen reader speaks. If a Self-voicing exam is resumed on a computer that has lost its Hindi voice, the exam goes on silently (answers are still written and saved) and the teacher sees a banner.
+
+**What if Chrome's voice or recogniser hangs?** Two watchdogs:
+- **Voice watchdog** (`voice.ts`). Each spoken part must start within 3 s. If it doesn't, it is cancelled and tried once more. If the retry doesn't start either, she hears three low beeps and the teacher sees a banner: quit Chrome and reopen the page (the exam resumes). Until the voice speaks again, each part gets one try, so replies aren't held up. Dictation doesn't use the voice, so answers are still written.
+- **Online-Chrome watchdog** (`exam.ts`). Only for a dictation with Chrome's online recogniser and no on-device engine: if 8 s pass with no result at all while she is speaking (the mic level is above the room's noise), the listen is ended and the recogniser is rebuilt once, and her clip is replayed once into the fresh one. If that also gives nothing, the clip is kept as an `[ऑडियो n]` line. Silence alone never triggers it, so she can stop and think. Any other empty online result gets the same single rebuild.
 
 **Other languages?** The language is a setting on the engine and the voice, and commands are a table of phrases. Adding a language means a new command table and testing with speakers of that language.
 
