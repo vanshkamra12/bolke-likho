@@ -33,7 +33,10 @@ Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/fi
 
 ### How we used Wispr Flow while building
 
-_Team: write here only what really happened (for example, which prompts or notes you dictated with Flow, and on which day). Leave it empty rather than estimate. Wispr Flow has no public API, and the app does not integrate with Flow beyond Flow typing into the question-paper box like a keyboard._
+- While building: most of our instructions to Claude Code were spoken with Wispr Flow instead of typed.
+- In the product: the teacher can write the question paper by voice with Wispr Flow: hold its key and say "प्रश्न एक … प्रश्न दो …"; the app splits it into questions. We tested this ourselves with Hindi question papers.
+- Setting: Auto cleanup "None", so the paper is exactly the teacher's words, the same rule as the rest of the app: nothing is reworded.
+- Why the student side is our own: she needs questions read aloud, voice commands, doubtful-word and number checks, and her audio kept for every line, inside a timed exam. Wispr Flow is the builder's and the teacher's tool; BolKe Likho is the student's.
 
 ## 10–11 Dec 2026
 
@@ -53,3 +56,8 @@ _Team: write here only what really happened (for example, which prompts or notes
 - 14:57: `/api/stt` accepts only this app's own page and at most 30 requests a minute (then 429).
 - 17:23: a closed or reloaded page mid-exam is recorded in the log and the answer script ("App closed 10:14–10:16 (2 min)"); the timer is never paused.
 - Evening: a re-said doubtful word is accepted with `Enter` only if it matches no command and is 3 words or fewer; "अगला/पिछला प्रश्न पढ़ो" move between questions; "प्रश्न N हटाओ" asks instead of deleting; command phrasings test now 109 phrasings, still 0 wrong; Space or Enter during transcription is ignored; this server's errors are a service problem, not "इंटरनेट गया".
+- Night: a blind graduate in Mumbai took an exam on the live site (bolke-likho.vercel.app). A helper did the setup only; he took the exam himself by voice. He sent a 2-minute review video and rated it 9/10. What he valued: questions repeated as often as he asked without frustration, understanding the question clearly, answering clearly. He raised possible future security concerns. One user, not a study.
+
+## 13 Dec 2026
+
+- Pushed the six fixes (origin/main `c67089d`); 340 unit + 476 e2e tests; checked the live site by hand (next/previous question by voice works).
