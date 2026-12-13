@@ -150,7 +150,7 @@ The unit tests cover command matching, accents, numbers, punctuation, doubtful w
 This is a prototype, and these are the gaps we know about:
 
 - Offline works through Chrome's on-device Hindi, which the teacher enables once per laptop in Setup. Without it, answers need internet; if it drops, her audio is kept and written later. Sarvam always needs internet: if it drops during a Sarvam exam, answers are kept as audio only and are not transcribed later.
-- Accuracy has only been measured in a small team pilot (two sighted speakers reading sentences; [docs/finale/09-accuracy-pilot.md](docs/finale/09-accuracy-pilot.md)), not with blind students, regional accents, subject terms or real exam answers.
+- Accuracy has only been measured in a small team pilot (two sighted speakers reading sentences; [docs/finale/09-accuracy-pilot.md](docs/finale/09-accuracy-pilot.md)), not with blind students, regional accents, subject terms or real exam answers. One blind graduate took an exam on the live site on 12 Dec 2026 and rated it 9/10; that is one user's feedback, not a measurement.
 - Maths, diagrams and exam lockdown are out of scope.
 - It is meant for practice papers and school or college internal tests. Board exams need separate approval.
 

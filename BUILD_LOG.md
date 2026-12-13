@@ -1,6 +1,6 @@
 # Build log
 
-What the team built for the finale, in order. Facts only: dates and times are from the git history.
+What the team built for the finale, in order. Facts only: dates and times are from the git history, except the 12 Dec user-test entry, which is from our own notes.
 
 ## 8–9 Dec 2026
 
@@ -29,7 +29,7 @@ Built on branch `finale` from the 29 Nov version (`a9bc614`), following `docs/fi
 - Offline gate (8 Dec): Chrome's on-device Hindi transcribed "प्रश्न दो लिखो" with Wi-Fi off.
 - Part B (9 Dec): after "Enable offline Hindi" on localhost, the badge was ऑफ़लाइन from the start and dictation was written with Wi-Fi on, off, and right after it came back.
 
-**Not done yet (9 Dec):** no test with blind students. (Accuracy was measured on 11 Dec and NVDA tested on 10–11 Dec: see below.)
+**Not done yet (9 Dec):** no test with blind students (first blind user: 12 Dec, see below). (Accuracy was measured on 11 Dec and NVDA tested on 10–11 Dec: see below.)
 
 ### How we used Wispr Flow while building
 
