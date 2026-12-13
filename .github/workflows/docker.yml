@@ -19,7 +19,7 @@ jobs:
           curl -fsS http://localhost:3000/ | tee page.html
           grep -q "BolKe Likho" page.html
           curl -fsS http://localhost:3000/api/config | grep -q '"sarvam":false'
-          curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/api/stt | grep -q 503
+          curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:3000/api/stt | grep -q 403
       - name: Container runs as a non-root user
         run: test "$(docker compose exec -T app id -u)" != "0"
       - name: Logs
